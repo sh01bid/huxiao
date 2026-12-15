@@ -1,8 +1,9 @@
 import { AppState, Station, Student } from '../types';
 
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 export const SUSPENDED_DEFAULT_IDS = new Set([27, 39]);
 export const INACTIVE_DEFAULT_IDS = new Set([11, 27, 39]);
+export const LEAVE_ROUND1_IDS = new Set([38]);
 export const DEFERRED_ROUND1_IDS = [38];
 
 export const OFFICIAL_DOC_INFO = {
@@ -97,6 +98,7 @@ export function createDefaultStudents(): Student[] {
   for (let id = 1; id <= 44; id++) {
     const isSuspended = SUSPENDED_DEFAULT_IDS.has(id);
     const active = !INACTIVE_DEFAULT_IDS.has(id);
+    const isLeave = LEAVE_ROUND1_IDS.has(id);
     const isDeferred = DEFERRED_ROUND1_IDS.includes(id);
     students.push({
       id,
@@ -106,9 +108,11 @@ export function createDefaultStudents(): Student[] {
         ? '已休学'
         : !active
           ? '空号/未在编'
-          : isDeferred
-            ? '12:04版暂未排入，建议下轮优先'
-            : '',
+          : isLeave
+            ? '本轮请假（下轮优先补班）'
+            : isDeferred
+              ? '暂未排入，下轮优先'
+              : '',
       pastDutyCount: 0,
       deferredPriority: isDeferred,
     });

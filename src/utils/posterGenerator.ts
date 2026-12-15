@@ -218,7 +218,7 @@ export function renderSchedulePosterDataUrl(
 
     ctx.fillStyle = '#92400E';
     ctx.font = `700 14px ${fontStack}`;
-    ctx.fillText(`本轮轮空 / 延后学号（共 ${round.deferredIds.length} 人，下轮优先安排）：`, padding + 18, y + 27);
+    ctx.fillText(`本轮请假 / 延后学号（共 ${round.deferredIds.length} 人，下轮优先安排）：`, padding + 18, y + 27);
     ctx.fillStyle = '#78350F';
     ctx.font = `600 15px ${fontStack}`;
     ctx.fillText(round.deferredIds.map((id) => `${id}号`).join('、'), padding + 18, y + 52);

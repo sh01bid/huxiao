@@ -35,7 +35,7 @@ export function formatWechatNotice(
 
   if (options.includeDeferredNote && round.deferredIds.length > 0) {
     lines.push(
-      `📌 本轮轮空/延后学号（下轮优先安排）：${round.deferredIds.join('、')}`
+      `📌 本轮请假/延后学号（下轮优先安排）：${round.deferredIds.join('、')}`
     );
     lines.push('');
   }

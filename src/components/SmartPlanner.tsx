@@ -20,6 +20,7 @@ import {
   generateSchedulePlan,
   getMinRequiredDaily,
   getNextMondayAfter,
+  getStandardDaily,
   getStudentDutyCounts,
   getWeekdayCN,
   simulateMultiRoundFairness,
@@ -50,17 +51,18 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
   onToast,
 }) => {
   const minRequired = useMemo(() => getMinRequiredDaily(state.stations), [state.stations]);
+  const standardDaily = useMemo(() => getStandardDaily(state.stations), [state.stations]);
   const activeStudents = useMemo(
     () => state.students.filter((s) => s.active),
     [state.students]
   );
 
-  // Generator controls
+  // Generator controls (default to official 8-person standard)
   const [startDate, setStartDate] = useState(activeRound.days[0]?.date ?? '2026-12-21');
   const [dayCount, setDayCount] = useState(activeRound.days.length || 5);
   const [skipWeekends, setSkipWeekends] = useState(true);
-  const [mode, setMode] = useState<ScheduleMode>('fixed-7');
-  const [customDaily, setCustomDaily] = useState(Math.max(minRequired, 7));
+  const [mode, setMode] = useState<ScheduleMode>('custom');
+  const [customDaily, setCustomDaily] = useState(Math.max(standardDaily, 8));
   const [prioritizeDeferred, setPrioritizeDeferred] = useState(true);
   const [prioritizeLowDuty, setPrioritizeLowDuty] = useState(true);
   const [autoAssignStations, setAutoAssignStations] = useState(true);
@@ -125,8 +127,13 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
     ]
   );
 
-  // Fairness comparison simulation (7-person rotation vs full coverage)
+  // Fairness comparison simulation (official 8-person primary vs 7-person backup)
   const targetRounds = state.settings.graduationTargetRounds || 6;
+  const sim8 = useMemo(
+    () =>
+      simulateMultiRoundFairness(activeStudents.length, Math.max(standardDaily, 8), 5, targetRounds),
+    [activeStudents.length, standardDaily, targetRounds]
+  );
   const sim7 = useMemo(
     () => simulateMultiRoundFairness(activeStudents.length, Math.max(minRequired, 7), 5, targetRounds),
     [activeStudents.length, minRequired, targetRounds]
@@ -182,10 +189,10 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
       onReplaceActiveRound(plan.days, plan.deferredIds, {
         mode: 'fixed-7',
         dailyTarget: plan.dailyTarget,
-        name: `第${state.rounds.length}轮 · ${plan.days[0]?.label}-${plan.days[plan.days.length - 1]?.label}（7人精简轮岗）`,
+        name: `第${state.rounds.length}轮 · ${plan.days[0]?.label}-${plan.days[plan.days.length - 1]?.label}（7人备用轮岗）`,
       });
       onToast(
-        `已切换为「每日${plan.dailyTarget}人精简轮岗」方案，其余 ${plan.deferredIds.length} 人已自动列入下轮优先`
+        `已切换为备用「每日${plan.dailyTarget}人精简轮岗」方案，其余 ${plan.deferredIds.length} 人已自动列入下轮优先`
       );
       onGoToSchedule();
       return;
@@ -239,9 +246,9 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
     });
     const deferredDesc =
       parsed.missingActiveIds.length > 0
-        ? `${parsed.missingActiveIds.map((id) => `${id}号`).join('、')}延后`
+        ? `${parsed.missingActiveIds.map((id) => `${id}号`).join('、')}请假延后`
         : '全员已排入';
-    onToast(`已恢复「12:04 群内发布版」（每日8人，${deferredDesc}）`);
+    onToast(`已恢复「12:04 官方8人版」（每日8人，${deferredDesc}）`);
     onGoToSchedule();
   };
 
@@ -251,14 +258,29 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
     const carryoverSet = new Set<number>(activeRound.deferredIds);
     const nextRoundNum = state.rounds.length + 1;
 
+    const nextMode: ScheduleMode =
+      activeRound.mode === 'fixed-7'
+        ? 'fixed-7'
+        : activeRound.mode === 'all-in'
+          ? 'all-in'
+          : 'custom';
+    const nextDailyTarget =
+      nextMode === 'fixed-7' ? Math.max(minRequired, 7) : Math.max(standardDaily, 8);
+    const modeLabel =
+      nextMode === 'fixed-7'
+        ? '7人备用轮岗'
+        : nextMode === 'all-in'
+          ? '全员覆盖'
+          : `官方${nextDailyTarget}人满编`;
+
     const plan = generateSchedulePlan(
       state,
       {
         startDate: nextStart,
         dayCount: 5,
         skipWeekends: true,
-        mode: activeRound.mode === 'all-in' ? 'all-in' : 'fixed-7',
-        dailyTarget: Math.max(minRequired, 7),
+        mode: nextMode,
+        dailyTarget: nextDailyTarget,
         prioritizeDeferred: true,
         prioritizeLowDuty: true,
         excludedIds: [],
@@ -270,10 +292,10 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
 
     const newRound: ScheduleRound = {
       id: `round-${Date.now()}`,
-      name: `第${nextRoundNum}轮 · ${plan.days[0]?.label}-${plan.days[plan.days.length - 1]?.label}（自动轮岗）`,
+      name: `第${nextRoundNum}轮 · ${plan.days[0]?.label}-${plan.days[plan.days.length - 1]?.label}（${modeLabel}）`,
       version: 1,
       updatedAt: new Date().toISOString(),
-      mode: activeRound.mode === 'all-in' ? 'all-in' : 'fixed-7',
+      mode: nextMode,
       dailyTarget: plan.dailyTarget,
       days: plan.days,
       deferredIds: plan.deferredIds,
@@ -331,16 +353,16 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Section 1: 7-person rotation vs 8-person full-coverage comparison */}
+      {/* Section 1: Official 8-person standard (primary) vs 7-person backup */}
       <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
-              <Scale className="h-5 w-5 text-teal-700" />
-              方案对比：精简 7 人轮岗 vs 官方 8 人满编（答疑五年级毕业公平性）
+              <Scale className="h-5 w-5 text-violet-700" />
+              排班方案：官方 8 人满编（优先） vs 7 人精简轮岗（备用）
             </h2>
             <p className="text-xs text-stone-500 mt-1">
-              结合《2026学年护校工作提示》（官方满编 8 人：1~5号位共 6 处点位）与群内讨论（4号位 1 人时最低 7 人，{activeStudents.length} 人轮岗到毕业是否公平）进行测算。
+              优先严格按照《2026学年护校工作提示》满编 {standardDaily} 人执行（1~5号位共 6 处点位），7 人精简轮岗保留作为人手紧张时的备用方案。
             </p>
           </div>
           <div className="flex items-center gap-2 rounded-xl bg-stone-50 border border-stone-200 px-3 py-2 text-xs">
@@ -360,58 +382,97 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {/* Scheme A: 7-person rotation */}
-          <div className="rounded-2xl border-2 border-teal-500/70 bg-gradient-to-b from-teal-50/60 to-white p-4 space-y-3">
+          {/* Scheme A (Primary): Official 8-person / Full coverage */}
+          <div className="rounded-2xl border-2 border-violet-500/70 bg-gradient-to-b from-violet-50/60 to-white p-4 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-teal-700 px-2.5 py-0.5 text-xs font-semibold text-white">
-                  精简轮岗 · 4号位1人覆全6点位
+                <span className="inline-flex items-center gap-1 rounded-full bg-violet-700 px-2.5 py-0.5 text-xs font-semibold text-white">
+                  优先主用 · 贴合官方《工作提示》
                 </span>
                 <h3 className="mt-1.5 text-base font-bold text-stone-900">
-                  方案 A：每日 {Math.max(minRequired, 7)} 人定额轮岗（5天共 {sim7.weeklySlots} 人）
+                  方案 A：官方 {standardDaily} 人满编排班（推荐）
                 </h3>
               </div>
-              <Users className="h-5 w-5 text-teal-600 shrink-0" />
+              <Users className="h-5 w-5 text-violet-600 shrink-0" />
             </div>
 
             <ul className="space-y-1.5 text-xs text-stone-700">
               <li>
-                • 每轮上岗 <strong>{sim7.weeklySlots}</strong> 人，轮空{' '}
-                <strong>{sim7.perRoundSkipped}</strong> 人自动排入下轮最前。
+                • 严格满足官方 1~5号位满编 <strong>{standardDaily} 人</strong>（1号位2人、2号位1人、3号位1人、4号位2人、5号位校门口1人+对面弄堂1人）。
               </li>
               <li>
-                • <strong className="text-teal-800">数学公平结论：</strong>
-                {sim7.roundsToPerfectBalance <= 12 ? (
-                  <>
-                    {activeStudents.length} 人班级每轮 {sim7.weeklySlots} 岗，只需{' '}
-                    <strong className="text-teal-900 underline decoration-teal-400">
-                      {sim7.roundsToPerfectBalance} 轮即可完全拉平（全班每人恰好执勤{' '}
-                      {(sim7.weeklySlots * sim7.roundsToPerfectBalance) / activeStudents.length}{' '}
-                      次，差值为 0）
-                    </strong>
-                    ！
-                  </>
-                ) : (
-                  <>
-                    {activeStudents.length} 人班级每轮 {sim7.weeklySlots} 岗，按「少次优先 + 轮空顺延」机制，
-                    <strong className="text-teal-900 underline decoration-teal-400">
-                      任意轮次全班最大差值始终 ≤ 1 次
-                    </strong>
-                    （完全零差值周期为 {sim7.roundsToPerfectBalance} 轮）！
-                  </>
-                )}
+                • 当前在编 <strong>{activeStudents.length} 人</strong>（11号空号，27/39号休学）：本轮 12:04 版每日刚好 8 人（40 人上岗，<strong>38 号请假延后至下轮优先</strong>）；也可切换 {activeStudents.length} 人全员 5 天排完（{allInSplitLabel}）。
               </li>
               <li>
-                • 即使停在任意第 {targetRounds} 轮，全班最少{' '}
-                <strong>{sim7.timeline[targetRounds - 1]?.minDuties}</strong> 次、最多{' '}
-                <strong>{sim7.timeline[targetRounds - 1]?.maxDuties}</strong> 次，最大差值仅{' '}
-                <strong>{sim7.timeline[targetRounds - 1]?.gap}</strong> 次！
+                • 按每日 8 人轮转至第 {targetRounds} 轮，全班累计执勤{' '}
+                <strong>
+                  {sim8.timeline[targetRounds - 1]?.minDuties}~{sim8.timeline[targetRounds - 1]?.maxDuties}
+                </strong>{' '}
+                次（最大差值 ≤ {sim8.timeline[targetRounds - 1]?.gap} 次）；全员覆盖则每人稳定{' '}
+                <strong>{simAll.timeline[targetRounds - 1]?.maxDuties}</strong> 次。
               </li>
             </ul>
 
-            <div className="rounded-xl bg-white border border-teal-100 p-2.5">
+            <div className="rounded-xl bg-white border border-violet-100 p-2.5 text-xs text-stone-600">
+              <span className="font-semibold text-stone-800">官方满编快捷预设：</span>
+              一键恢复本轮 12:04 官方 8 人版，或切换为 {activeStudents.length} 人全员覆盖（{allInSplitLabel}），不丢花名册。
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => applyQuickPreset('final-1204')}
+                className="inline-flex items-center justify-center gap-1 rounded-xl bg-violet-700 px-3 py-2.5 text-xs font-semibold text-white hover:bg-violet-800 transition cursor-pointer"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                恢复12:04版(每日8人·38号请假)
+              </button>
+              <button
+                type="button"
+                onClick={() => applyQuickPreset('all-42')}
+                className="inline-flex items-center justify-center gap-1 rounded-xl border border-violet-300 bg-white px-3 py-2.5 text-xs font-semibold text-violet-800 hover:bg-violet-50 transition cursor-pointer"
+              >
+                套用{activeStudents.length}人全员({allInSplitLabel})
+              </button>
+            </div>
+          </div>
+
+          {/* Scheme B (Backup): 7-person rotation */}
+          <div className="rounded-2xl border border-stone-200 bg-stone-50/50 p-4 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <span className="inline-flex items-center gap-1 rounded-full bg-stone-200 px-2.5 py-0.5 text-xs font-semibold text-stone-700">
+                  备用方案 · 暂不启用（人手紧张时可选）
+                </span>
+                <h3 className="mt-1.5 text-base font-bold text-stone-800">
+                  方案 B（备用）：每日 {Math.max(minRequired, 7)} 人精简轮岗（5天共 {sim7.weeklySlots} 人）
+                </h3>
+              </div>
+              <Users className="h-5 w-5 text-stone-500 shrink-0" />
+            </div>
+
+            <ul className="space-y-1.5 text-xs text-stone-600">
+              <li>
+                • 仅在多人请假、凑不满 8 人时作为备用：4号位改由 1 人值守，7 人仍可覆全 6 处点位。
+              </li>
+              <li>
+                • 每轮上岗 <strong>{sim7.weeklySlots}</strong> 人，轮空{' '}
+                <strong>{sim7.perRoundSkipped}</strong> 人自动排入下轮最前；
+                {sim7.roundsToPerfectBalance <= 12
+                  ? `只需 ${sim7.roundsToPerfectBalance} 轮即可完全拉平。`
+                  : `按「少次优先 + 轮空顺延」机制，任意轮次最大差值始终 ≤ 1 次。`}
+              </li>
+              <li>
+                • 测算至第 {targetRounds} 轮：全班最少{' '}
+                <strong>{sim7.timeline[targetRounds - 1]?.minDuties}</strong> 次、最多{' '}
+                <strong>{sim7.timeline[targetRounds - 1]?.maxDuties}</strong> 次（差值{' '}
+                <strong>{sim7.timeline[targetRounds - 1]?.gap}</strong> 次）。
+              </li>
+            </ul>
+
+            <div className="rounded-xl bg-white border border-stone-200/80 p-2.5">
               <div className="text-[11px] font-semibold text-stone-500 mb-1.5">
-                各轮累计执勤次数差值演进（1 ~ {targetRounds} 轮）
+                备用 7 人轮岗差值推演参考（1 ~ {targetRounds} 轮）
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {sim7.timeline.map((t) => (
@@ -420,7 +481,7 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
                     className={`rounded-lg px-2 py-1 text-[11px] tabular-nums border ${
                       t.gap === 0
                         ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-bold'
-                        : 'bg-stone-50 border-stone-200 text-stone-700'
+                        : 'bg-stone-50 border-stone-200 text-stone-600'
                     }`}
                   >
                     第{t.round}轮: {t.minDuties === t.maxDuties ? `全员${t.minDuties}次 ✓` : `${t.minDuties}~${t.maxDuties}次`}
@@ -432,61 +493,10 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
             <button
               type="button"
               onClick={() => applyQuickPreset('fixed-7')}
-              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 transition cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-xs font-semibold text-stone-700 hover:bg-stone-100 transition cursor-pointer"
             >
-              <Sparkles className="h-4 w-4" />
-              一键切换本轮为「每日7人轮岗」
+              切换为备用「每日7人精简轮岗」
             </button>
-          </div>
-
-          {/* Scheme B: All-in / 8-person */}
-          <div className="rounded-2xl border border-stone-200 bg-stone-50/50 p-4 space-y-3">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-semibold text-violet-800">
-                  贴合官方《工作提示》· 满编8人
-                </span>
-                <h3 className="mt-1.5 text-base font-bold text-stone-900">
-                  方案 B：官方 8 人满编 / 全员 5 天排完
-                </h3>
-              </div>
-              <Users className="h-5 w-5 text-violet-600 shrink-0" />
-            </div>
-
-            <ul className="space-y-1.5 text-xs text-stone-700">
-              <li>
-                • 严格满足官方 1~5号位满编 <strong>8 人</strong>（1号位2人、2号位1人、3号位1人、4号位2人、5号位校门口1人+对面弄堂1人）。
-              </li>
-              <li>
-                • 可选 12:04 版（40 人每日刚好 8 人，仅 38 号延后；27/39 号已休学）或全员覆盖（{activeStudents.length} 人按 {allInSplitLabel} 排完）。
-              </li>
-              <li>
-                • 第 {targetRounds} 轮后全班累计执勤{' '}
-                <strong>{simAll.timeline[targetRounds - 1]?.maxDuties}</strong> 次（请假延后自动计入下轮补班）。
-              </li>
-            </ul>
-
-            <div className="rounded-xl bg-white border border-stone-200/80 p-2.5 text-xs text-stone-600">
-              <span className="font-semibold text-stone-800">快捷切换预设：</span>
-              可随时一键在「{activeStudents.length}人全员版({allInSplitLabel})」与「40人每日8人版(12:04)」之间切换，不会丢失花名册。
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => applyQuickPreset('all-42')}
-                className="inline-flex items-center justify-center gap-1 rounded-xl border border-orange-300 bg-white px-3 py-2.5 text-xs font-semibold text-orange-800 hover:bg-orange-50 transition cursor-pointer"
-              >
-                套用{activeStudents.length}人全员({allInSplitLabel})
-              </button>
-              <button
-                type="button"
-                onClick={() => applyQuickPreset('final-1204')}
-                className="inline-flex items-center justify-center gap-1 rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-xs font-semibold text-stone-700 hover:bg-stone-100 transition cursor-pointer"
-              >
-                恢复12:04版(40人·每日8人)
-              </button>
-            </div>
           </div>
         </div>
 
@@ -553,9 +563,9 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
               onChange={(e) => setMode(e.target.value as ScheduleMode)}
               className="w-full rounded-xl border border-stone-200 px-3 py-2 text-sm"
             >
-              <option value="fixed-7">定额 7 人轮岗（6岗标准）</option>
-              <option value="all-in">全员覆盖（均匀分完）</option>
-              <option value="custom">自定义每日人数</option>
+              <option value="custom">官方标准 {standardDaily} 人 / 自定义人数（优先）</option>
+              <option value="all-in">全员 5 天覆盖（均匀分完）</option>
+              <option value="fixed-7">备用：精简 7 人轮岗（6点位底线）</option>
             </select>
           </div>
           <div>

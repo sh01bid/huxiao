@@ -2,6 +2,7 @@ import LZString from 'lz-string';
 import { AppState, SwapRequest } from '../types';
 import {
   CURRENT_SCHEMA_VERSION,
+  LEAVE_ROUND1_IDS,
   SUSPENDED_DEFAULT_IDS,
   createDefaultState,
   createDefaultStations,
@@ -26,6 +27,8 @@ export function migrateState(raw: AppState): AppState {
   const needsV2Upgrade = !raw.schemaVersion || raw.schemaVersion < 2;
   // Upgrade schemaVersion < 3: mark #27 and #39 as suspended (已休学)
   const needsV3Upgrade = !raw.schemaVersion || raw.schemaVersion < 3;
+  // Upgrade schemaVersion < 4: note #38 as on leave for round 1 (本轮请假)
+  const needsV4Upgrade = !raw.schemaVersion || raw.schemaVersion < 4;
   const legacyStationIds = new Set([
     'bus-stop',
     'gate-east',
@@ -55,7 +58,7 @@ export function migrateState(raw: AppState): AppState {
     vestDescription: raw.settings?.vestDescription || defaults.settings.vestDescription,
   };
 
-  const nextStudents = needsV3Upgrade
+  let nextStudents = needsV3Upgrade
     ? raw.students.map((s) =>
         SUSPENDED_DEFAULT_IDS.has(s.id)
           ? {
@@ -67,6 +70,18 @@ export function migrateState(raw: AppState): AppState {
           : s
       )
     : raw.students;
+
+  if (needsV4Upgrade) {
+    nextStudents = nextStudents.map((s) =>
+      LEAVE_ROUND1_IDS.has(s.id) &&
+      (!s.note || s.note === '12:04版暂未排入，建议下轮优先')
+        ? {
+            ...s,
+            note: '本轮请假（下轮优先补班）',
+          }
+        : s
+    );
+  }
 
   let nextRounds =
     needsV2Upgrade && hasLegacyStations

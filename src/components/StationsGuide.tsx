@@ -233,8 +233,8 @@ export const StationsGuide: React.FC<StationsGuideProps> = ({
         <div className="flex flex-wrap items-center gap-3 rounded-xl bg-violet-950 px-4 py-3 text-xs text-violet-100">
           <Camera className="h-4 w-4 text-amber-300 shrink-0" />
           <span>
-            <strong className="text-amber-300">为什么官方写 8 人、群里说至少 7 人？</strong>
-            官方 1~5号位（6处实操点位）满编为 8 人（1号位2人、2号位1人、3号位1人、4号位2人、5号位校门口1人+对面弄堂1人）；采用 7 人精简轮岗时，4号位（小区人行通道）由 1 位家长值守即可完整覆盖全部 6 个点位，且 1号位（近公交站）仍保持 2 人！
+            <strong className="text-amber-300">官方满编 8 人（优先执行）与 7 人备用底线说明：</strong>
+            本班优先严格按照官方《工作提示》满编 8 人执行（1号位2人、2号位1人、3号位1人、4号位2人、5号位校门口1人+对面弄堂1人）；如遇多人请假等人手紧张情况，可启用 7 人备用底线（4号位由 1 人值守，仍可覆盖全部 6 处点位且 1号位保持 2 人）。
           </span>
         </div>
       </div>

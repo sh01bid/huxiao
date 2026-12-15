@@ -107,6 +107,10 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
     () => activeRound.days.filter((d) => d.studentIds.length >= minRequired).length,
     [activeRound, minRequired]
   );
+  const fullStandardDaysCount = useMemo(
+    () => activeRound.days.filter((d) => d.studentIds.length >= standardDaily).length,
+    [activeRound, standardDaily]
+  );
 
   // Quick student ID lookup result
   const parsedQueryId = queryId.trim() ? Number(queryId.trim().replace(/[^\d]/g, '')) : null;
@@ -498,7 +502,10 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
                 <div className="flex items-center gap-2 text-sm text-amber-800">
                   <PauseCircle className="h-4 w-4 shrink-0 text-amber-600" />
                   <span>
-                    <strong>{studentDisplay(lookupResult.id)}</strong> 本轮暂未排班（已列入轮空/延后名单，将在下一轮优先安排）。
+                    <strong>{studentDisplay(lookupResult.id)}</strong>{' '}
+                    {lookupResult.student.note
+                      ? `本轮暂未排班（${lookupResult.student.note}）。`
+                      : '本轮暂未排班（已列入请假/延后名单，将在下一轮优先安排）。'}
                   </span>
                 </div>
                 <button
@@ -527,26 +534,32 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
             <span className="text-sm text-stone-500">/ {activeCount} 人</span>
           </div>
           <div className="mt-1 text-xs text-stone-500">
-            未排/延后 {unassignedStudents.length} 人
+            请假/延后 {unassignedStudents.length} 人
           </div>
         </div>
 
         <div className="rounded-xl border border-stone-200/80 bg-white p-3.5 shadow-2xs">
           <div className="text-xs font-medium text-stone-500">
-            点位达标（标准{standardDaily}人 / 底线{minRequired}人）
+            官方满编达标（标准{standardDaily}人 / 备用底线{minRequired}人）
           </div>
           <div className="mt-1 flex items-baseline gap-1.5 tabular-nums">
             <span
               className={`text-2xl font-bold ${
-                compliantDaysCount === activeRound.days.length ? 'text-emerald-700' : 'text-red-600'
+                fullStandardDaysCount === activeRound.days.length
+                  ? 'text-emerald-700'
+                  : compliantDaysCount === activeRound.days.length
+                    ? 'text-amber-700'
+                    : 'text-red-600'
               }`}
             >
-              {compliantDaysCount}
+              {fullStandardDaysCount}
             </span>
             <span className="text-sm text-stone-500">/ {activeRound.days.length} 天</span>
           </div>
           <div className="mt-1 text-xs text-stone-500">
-            1~5号位（{state.stations.length}个点位 · 紫色背心）
+            {fullStandardDaysCount === activeRound.days.length
+              ? `1~5号位（${state.stations.length}点位 · 紫色背心）均满编`
+              : `备用底线(${minRequired}人)达标 ${compliantDaysCount}/${activeRound.days.length} 天`}
           </div>
         </div>
 
@@ -573,20 +586,20 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
         <button
           type="button"
           onClick={() => onGoToTab('planner')}
-          className="group rounded-xl border border-teal-200 bg-teal-50/60 p-3.5 text-left transition hover:bg-teal-50 cursor-pointer"
+          className="group rounded-xl border border-violet-200 bg-violet-50/60 p-3.5 text-left transition hover:bg-violet-50 cursor-pointer"
         >
-          <div className="flex items-center justify-between text-xs font-semibold text-teal-800">
+          <div className="flex items-center justify-between text-xs font-semibold text-violet-800">
             <span className="inline-flex items-center gap-1">
               <Sparkles className="h-3.5 w-3.5" />
-              7人轮岗 vs 8人全员
+              官方标准优先 · 含备用方案
             </span>
-            <span className="text-teal-600 group-hover:translate-x-0.5 transition">切换 →</span>
+            <span className="text-violet-600 group-hover:translate-x-0.5 transition">排班 →</span>
           </div>
-          <div className="mt-1 text-sm font-bold text-teal-950">
-            每日7人 · 6轮完全拉平
+          <div className="mt-1 text-sm font-bold text-violet-950">
+            1~5号位 · 官方{standardDaily}人满编
           </div>
-          <div className="mt-0.5 text-xs text-teal-700">
-            查看五年级毕业公平测算与一键重排
+          <div className="mt-0.5 text-xs text-violet-700">
+            生成下轮排班 / 7人精简轮岗作备用
           </div>
         </button>
       </div>
@@ -1138,10 +1151,10 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
           <div>
             <h3 className="text-sm font-bold text-amber-950 flex items-center gap-1.5">
               <PauseCircle className="h-4 w-4 text-amber-600" />
-              本轮轮空 / 延后至下轮优先名单（{unassignedStudents.length} 人）
+              本轮请假 / 延后至下轮优先名单（{unassignedStudents.length} 人）
             </h3>
             <p className="text-xs text-amber-800/80 mt-0.5">
-              本轮未排入的在编同学将在「生成下一轮排班」时自动排在最前面，保证长期执勤次数公平。
+              本轮请假或暂未排入的在编同学，将在「生成下一轮排班」时自动排在最前面补班，保证长期公平。
             </p>
           </div>
         </div>
@@ -1157,7 +1170,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
                   {studentDisplay(stu.id)}
                 </span>
                 {stu.note && (
-                  <span className="text-xs text-stone-400 hidden sm:inline">({stu.note})</span>
+                  <span className="text-xs text-amber-700">({stu.note})</span>
                 )}
                 <select
                   aria-label={`安排 ${stu.id}号 到某天`}
