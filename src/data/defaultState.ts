@@ -1,10 +1,10 @@
 import { AppState, Station, Student } from '../types';
 
-export const CURRENT_SCHEMA_VERSION = 4;
+export const CURRENT_SCHEMA_VERSION = 5;
 export const SUSPENDED_DEFAULT_IDS = new Set([27, 39]);
-export const INACTIVE_DEFAULT_IDS = new Set([11, 27, 39]);
-export const LEAVE_ROUND1_IDS = new Set([38]);
-export const DEFERRED_ROUND1_IDS = [38];
+export const INACTIVE_DEFAULT_IDS = new Set([27, 39]);
+export const LEAVE_ROUND1_IDS = new Set([11, 38]);
+export const DEFERRED_ROUND1_IDS = [11, 38];
 
 export const OFFICIAL_DOC_INFO = {
   docTitle: '2026学年家长晨间护校工作提示',

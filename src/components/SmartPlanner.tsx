@@ -365,7 +365,7 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
                   • 严格满足官方 1~5号位满编 <strong>{standardDaily} 人</strong>（1号位2人、2号位1人、3号位1人、4号位2人、5号位校门口1人+对面弄堂1人）。
                 </li>
                 <li>
-                  • 当前在编 <strong>{activeStudents.length} 人</strong>（11号空号，27/39号休学）：本轮 12:04 版每日刚好 8 人（40 人上岗，<strong>38 号请假延后至下次优先补班</strong>）；也可切换 {activeStudents.length} 人全员 5 天排完（{allInSplitLabel}）。
+                  • 当前在编 <strong>{activeStudents.length} 人</strong>（27/39号休学）：本轮 12:04 版每日刚好 8 人（40 人上岗，<strong>11、38 号本轮请假延后至下次优先补班</strong>）；也可切换 {activeStudents.length} 人全员 5 天排完（{allInSplitLabel}）。
                 </li>
                 <li>
                   • 以后再轮到本班护校时，系统自动优先安排上次请假延后或累计执勤较少的同学，确保长期公平。
@@ -386,7 +386,7 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
                   className="inline-flex items-center justify-center gap-1 rounded-xl bg-violet-700 px-3 py-2.5 text-xs font-semibold text-white hover:bg-violet-800 transition cursor-pointer"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  恢复12:04版(每日8人·38号请假)
+                  恢复12:04版(每日8人·11/38请假)
                 </button>
                 <button
                   type="button"

@@ -29,6 +29,8 @@ export function migrateState(raw: AppState): AppState {
   const needsV3Upgrade = !raw.schemaVersion || raw.schemaVersion < 3;
   // Upgrade schemaVersion < 4: note #38 as on leave for round 1 (本轮请假)
   const needsV4Upgrade = !raw.schemaVersion || raw.schemaVersion < 4;
+  // Upgrade schemaVersion < 5: mark #11 as active & on leave for round 1 (本轮请假)
+  const needsV5Upgrade = !raw.schemaVersion || raw.schemaVersion < 5;
   const legacyStationIds = new Set([
     'bus-stop',
     'gate-east',
@@ -83,6 +85,19 @@ export function migrateState(raw: AppState): AppState {
     );
   }
 
+  if (needsV5Upgrade) {
+    nextStudents = nextStudents.map((s) =>
+      s.id === 11
+        ? {
+            ...s,
+            active: true,
+            deferredPriority: true,
+            note: !s.note || s.note === '空号/未在编' ? '本轮请假（下轮优先补班）' : s.note,
+          }
+        : s
+    );
+  }
+
   let nextRounds =
     needsV2Upgrade && hasLegacyStations
       ? raw.rounds.map((r) => ({
@@ -96,6 +111,18 @@ export function migrateState(raw: AppState): AppState {
       ...r,
       deferredIds: r.deferredIds.filter((id) => !SUSPENDED_DEFAULT_IDS.has(id)),
     }));
+  }
+
+  if (needsV5Upgrade) {
+    nextRounds = nextRounds.map((r) => {
+      if (r.id !== 'round-1') return r;
+      const alreadyAssigned = r.days.some((d) => d.studentIds.includes(11));
+      if (alreadyAssigned || r.deferredIds.includes(11)) return r;
+      return {
+        ...r,
+        deferredIds: [...r.deferredIds, 11].sort((a, b) => a - b),
+      };
+    });
   }
 
   return {

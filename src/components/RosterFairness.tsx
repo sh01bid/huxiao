@@ -240,7 +240,7 @@ export const RosterFairness: React.FC<RosterFairnessProps> = ({
               班级学号花名册（隐私友好：默认仅用学号，姓名选填）
             </h2>
             <p className="text-xs text-stone-500 mt-0.5">
-              已按四（18）班实际情况自动标记 11号 为空号，27号、39号 为已休学（当前共 {activeStudents.length} 位在编学生）。可备注家长称呼或不便日期。
+              已按四（18）班实际情况自动标记 27号、39号 为已休学，11号、38号 为本轮请假（当前共 {activeStudents.length} 位在编学生）。可备注家长称呼或不便日期。
             </p>
           </div>
 
