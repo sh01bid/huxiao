@@ -1,0 +1,14 @@
+services:
+  school-guard:
+    build: .
+    container_name: school-guard-scheduler
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - DATA_FILE=/app/data/state.json
+      # 可选：设置家委管理口令，留空则所有人可直接编辑保存；设置后家长仍可查看并提交调班申请，家委输入口令后保存生效
+      - ADMIN_PIN=${ADMIN_PIN:-}
+    volumes:
+      - ./data:/app/data
