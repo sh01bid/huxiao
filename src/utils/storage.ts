@@ -2,6 +2,7 @@ import LZString from 'lz-string';
 import { AppState, SwapRequest } from '../types';
 import {
   CURRENT_SCHEMA_VERSION,
+  SUSPENDED_DEFAULT_IDS,
   createDefaultState,
   createDefaultStations,
 } from '../data/defaultState';
@@ -22,7 +23,9 @@ export function migrateState(raw: AppState): AppState {
   }
 
   // Upgrade schemaVersion < 2 to official 福山外国语小学瑞华校区 1~5号位 specs
-  const needsV2Upgrade = !raw.schemaVersion || raw.schemaVersion < CURRENT_SCHEMA_VERSION;
+  const needsV2Upgrade = !raw.schemaVersion || raw.schemaVersion < 2;
+  // Upgrade schemaVersion < 3: mark #27 and #39 as suspended (已休学)
+  const needsV3Upgrade = !raw.schemaVersion || raw.schemaVersion < 3;
   const legacyStationIds = new Set([
     'bus-stop',
     'gate-east',
@@ -52,7 +55,20 @@ export function migrateState(raw: AppState): AppState {
     vestDescription: raw.settings?.vestDescription || defaults.settings.vestDescription,
   };
 
-  const nextRounds =
+  const nextStudents = needsV3Upgrade
+    ? raw.students.map((s) =>
+        SUSPENDED_DEFAULT_IDS.has(s.id)
+          ? {
+              ...s,
+              active: false,
+              deferredPriority: false,
+              note: '已休学',
+            }
+          : s
+      )
+    : raw.students;
+
+  let nextRounds =
     needsV2Upgrade && hasLegacyStations
       ? raw.rounds.map((r) => ({
           ...r,
@@ -60,10 +76,18 @@ export function migrateState(raw: AppState): AppState {
         }))
       : raw.rounds;
 
+  if (needsV3Upgrade) {
+    nextRounds = nextRounds.map((r) => ({
+      ...r,
+      deferredIds: r.deferredIds.filter((id) => !SUSPENDED_DEFAULT_IDS.has(id)),
+    }));
+  }
+
   return {
     ...raw,
     schemaVersion: CURRENT_SCHEMA_VERSION,
     settings: nextSettings,
+    students: nextStudents,
     stations: nextStations,
     rounds: nextRounds,
   };

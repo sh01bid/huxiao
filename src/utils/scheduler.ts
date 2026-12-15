@@ -157,8 +157,8 @@ export function validateRound(
     issues.push({
       level: 'warning',
       code: 'inactive-assigned',
-      title: `包含未在编/空号（${inactiveAssigned.join('、')}号）`,
-      detail: `这些学号在花名册中标记为未在编，请核对是否需要启用或移出排班。`,
+      title: `包含未在编/休学学号（${inactiveAssigned.join('、')}号）`,
+      detail: `这些学号在花名册中标记为空号或已休学，请核对是否需要启用或移出排班。`,
       studentIds: inactiveAssigned,
     });
   }

@@ -119,7 +119,7 @@ export const RosterFairness: React.FC<RosterFairnessProps> = ({
               在编 {activeStudents.length} 人
             </span>
             <span className="rounded-lg bg-stone-100 border border-stone-200 px-2.5 py-1 font-medium text-stone-600 tabular-nums">
-              空号 {state.students.length - activeStudents.length} 个
+              空号/休学 {state.students.length - activeStudents.length} 个
             </span>
           </div>
         </div>
@@ -240,7 +240,7 @@ export const RosterFairness: React.FC<RosterFairnessProps> = ({
               班级学号花名册（隐私友好：默认仅用学号，姓名选填）
             </h2>
             <p className="text-xs text-stone-500 mt-0.5">
-              已按四（18）班实际情况自动标记 11号、39号 为空号（共 42 位在编学生）。可备注家长称呼或不便日期。
+              已按四（18）班实际情况自动标记 11号 为空号，27号、39号 为已休学（当前共 {activeStudents.length} 位在编学生）。可备注家长称呼或不便日期。
             </p>
           </div>
 
@@ -280,7 +280,7 @@ export const RosterFairness: React.FC<RosterFairnessProps> = ({
             },
             {
               key: 'inactive' as const,
-              label: `空号/未在编 (${state.students.length - activeStudents.length})`,
+              label: `空号/休学 (${state.students.length - activeStudents.length})`,
             },
           ].map((tab) => (
             <button
@@ -341,7 +341,7 @@ export const RosterFairness: React.FC<RosterFairnessProps> = ({
                         ) : (
                           <>
                             <UserX className="h-3 w-3" />
-                            空号
+                            {stu.note?.includes('休学') ? '休学' : '空号'}
                           </>
                         )}
                       </button>

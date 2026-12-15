@@ -406,7 +406,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
             inputMode="numeric"
             value={queryId}
             onChange={(e) => setQueryId(e.target.value)}
-            placeholder="输入学号速查我的护校日（例如：1、18、27、37）..."
+            placeholder="输入学号速查我的护校日（例如：1、18、37、38）..."
             className="w-full rounded-xl border border-orange-200/90 bg-white py-2.5 pl-10 pr-10 text-sm text-stone-900 placeholder:text-stone-400 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-200 tabular-nums"
           />
           {queryId && (
@@ -490,7 +490,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
               <div className="flex items-center gap-2 text-sm text-stone-500">
                 <Info className="h-4 w-4 text-stone-400" />
                 <span>
-                  <strong>{lookupResult.id}号</strong> 在班级花名册中标记为「空号 / 未在编」。
+                  <strong>{lookupResult.id}号</strong> 在班级花名册中标记为「{lookupResult.student.note || '空号 / 未在编'}」（不参与排班）。
                 </span>
               </div>
             ) : lookupResult.student ? (

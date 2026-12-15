@@ -142,6 +142,13 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
     [activeStudents.length, targetRounds]
   );
 
+  const allInSplitLabel = useMemo(() => {
+    const n = activeStudents.length;
+    const base = Math.floor(n / 5);
+    const extra = n % 5;
+    return Array.from({ length: 5 }, (_, i) => (i >= 5 - extra ? base + 1 : base)).join('/');
+  }, [activeStudents.length]);
+
   const parsedWechat = useMemo(
     () => (wechatInput.trim() ? parseWechatScheduleText(wechatInput, state.students) : null),
     [wechatInput, state.students]
@@ -177,7 +184,9 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
         dailyTarget: plan.dailyTarget,
         name: `第${state.rounds.length}轮 · ${plan.days[0]?.label}-${plan.days[plan.days.length - 1]?.label}（7人精简轮岗）`,
       });
-      onToast('已切换为「每日7人精简轮岗」方案，其余7人已自动列入下轮优先');
+      onToast(
+        `已切换为「每日${plan.dailyTarget}人精简轮岗」方案，其余 ${plan.deferredIds.length} 人已自动列入下轮优先`
+      );
       onGoToSchedule();
       return;
     }
@@ -199,12 +208,13 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
         historicalCounts,
         new Set()
       );
+      const splitStr = plan.days.map((d) => d.studentIds.length).join('/');
       onReplaceActiveRound(plan.days, plan.deferredIds, {
         mode: 'all-in',
         dailyTarget: plan.dailyTarget,
-        name: `第${state.rounds.length}轮 · ${plan.days[0]?.label}-${plan.days[plan.days.length - 1]?.label}（42人全员覆盖）`,
+        name: `第${state.rounds.length}轮 · ${plan.days[0]?.label}-${plan.days[plan.days.length - 1]?.label}（${activeStudents.length}人全员覆盖）`,
       });
-      onToast('已切换为「42人全员5天排完」方案（8/8/8/9/9人）');
+      onToast(`已切换为「${activeStudents.length}人全员5天排完」方案（${splitStr}人）`);
       onGoToSchedule();
       return;
     }
@@ -227,7 +237,11 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
       dailyTarget: 8,
       name: '第1轮 · 12月21日-25日（12:04发布版）',
     });
-    onToast('已恢复「12:04 群内发布版」（每日8人，27号与38号延后）');
+    const deferredDesc =
+      parsed.missingActiveIds.length > 0
+        ? `${parsed.missingActiveIds.map((id) => `${id}号`).join('、')}延后`
+        : '全员已排入';
+    onToast(`已恢复「12:04 群内发布版」（每日8人，${deferredDesc}）`);
     onGoToSchedule();
   };
 
@@ -326,7 +340,7 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
               方案对比：精简 7 人轮岗 vs 官方 8 人满编（答疑五年级毕业公平性）
             </h2>
             <p className="text-xs text-stone-500 mt-1">
-              结合《2026学年护校工作提示》（官方满编 8 人：1~5号位共 6 处点位）与群内讨论（4号位 1 人时最低 7 人，42 人轮岗到毕业是否公平）进行测算。
+              结合《2026学年护校工作提示》（官方满编 8 人：1~5号位共 6 处点位）与群内讨论（4号位 1 人时最低 7 人，{activeStudents.length} 人轮岗到毕业是否公平）进行测算。
             </p>
           </div>
           <div className="flex items-center gap-2 rounded-xl bg-stone-50 border border-stone-200 px-3 py-2 text-xs">
@@ -367,13 +381,25 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
               </li>
               <li>
                 • <strong className="text-teal-800">数学公平结论：</strong>
-                {activeStudents.length} 人班级每轮 {sim7.weeklySlots} 岗，只需{' '}
-                <strong className="text-teal-900 underline decoration-teal-400">
-                  {sim7.roundsToPerfectBalance} 轮即可完全拉平（全班每人恰好执勤{' '}
-                  {(sim7.weeklySlots * sim7.roundsToPerfectBalance) / activeStudents.length}{' '}
-                  次，差值为 0）
-                </strong>
-                ！
+                {sim7.roundsToPerfectBalance <= 12 ? (
+                  <>
+                    {activeStudents.length} 人班级每轮 {sim7.weeklySlots} 岗，只需{' '}
+                    <strong className="text-teal-900 underline decoration-teal-400">
+                      {sim7.roundsToPerfectBalance} 轮即可完全拉平（全班每人恰好执勤{' '}
+                      {(sim7.weeklySlots * sim7.roundsToPerfectBalance) / activeStudents.length}{' '}
+                      次，差值为 0）
+                    </strong>
+                    ！
+                  </>
+                ) : (
+                  <>
+                    {activeStudents.length} 人班级每轮 {sim7.weeklySlots} 岗，按「少次优先 + 轮空顺延」机制，
+                    <strong className="text-teal-900 underline decoration-teal-400">
+                      任意轮次全班最大差值始终 ≤ 1 次
+                    </strong>
+                    （完全零差值周期为 {sim7.roundsToPerfectBalance} 轮）！
+                  </>
+                )}
               </li>
               <li>
                 • 即使停在任意第 {targetRounds} 轮，全班最少{' '}
@@ -432,7 +458,7 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
                 • 严格满足官方 1~5号位满编 <strong>8 人</strong>（1号位2人、2号位1人、3号位1人、4号位2人、5号位校门口1人+对面弄堂1人）。
               </li>
               <li>
-                • 可选 12:04 版（40 人每日刚好 8 人，27/38 号延后）或 11:44 版（42 人全员 8/8/8/9/9，周四周五多 1 位机动替补）。
+                • 可选 12:04 版（40 人每日刚好 8 人，仅 38 号延后；27/39 号已休学）或全员覆盖（{activeStudents.length} 人按 {allInSplitLabel} 排完）。
               </li>
               <li>
                 • 第 {targetRounds} 轮后全班累计执勤{' '}
@@ -442,7 +468,7 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
 
             <div className="rounded-xl bg-white border border-stone-200/80 p-2.5 text-xs text-stone-600">
               <span className="font-semibold text-stone-800">快捷切换预设：</span>
-              可随时一键在「42人全员版(11:44)」与「40人每日8人版(12:04)」之间切换，不会丢失花名册。
+              可随时一键在「{activeStudents.length}人全员版({allInSplitLabel})」与「40人每日8人版(12:04)」之间切换，不会丢失花名册。
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
@@ -451,7 +477,7 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
                 onClick={() => applyQuickPreset('all-42')}
                 className="inline-flex items-center justify-center gap-1 rounded-xl border border-orange-300 bg-white px-3 py-2.5 text-xs font-semibold text-orange-800 hover:bg-orange-50 transition cursor-pointer"
               >
-                套用42人全员(8/8/8/9/9)
+                套用{activeStudents.length}人全员({allInSplitLabel})
               </button>
               <button
                 type="button"
@@ -703,7 +729,7 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
             onClick={() => setWechatInput(SAMPLE_WECHAT_1144)}
             className="rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100 transition cursor-pointer"
           >
-            载入：11:44 修正版（42人全员）
+            载入：11:44 历史版（含27号）
           </button>
           <button
             type="button"
