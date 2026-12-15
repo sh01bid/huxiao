@@ -126,10 +126,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
     };
   }, [parsedQueryId, studentMap, activeRound]);
 
-  const studentDisplay = (id: number) => {
-    const stu = studentMap.get(id);
-    return stu?.name?.trim() ? `${id}号 ${stu.name.trim()}` : `${id}号`;
-  };
+  const studentDisplay = (id: number) => `${id}号`;
 
   const toggleDayExpand = (date: string) => {
     setExpandedDays((prev) => ({ ...prev, [date]: !prev[date] }));
@@ -776,7 +773,6 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
                     const isReturned = day.vestReturnedIds.includes(sid);
                     const stationId = day.stationAssignments[sid];
                     const station = stationId ? stationMap.get(stationId) : null;
-                    const stu = studentMap.get(sid);
 
                     return (
                       <button
@@ -796,10 +792,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
                         }`}
                       >
                         {isLeader && <Crown className="h-3.5 w-3.5 shrink-0" />}
-                        <span>
-                          {sid}
-                          {stu?.name?.trim() ? ` ${stu.name.trim()}` : '号'}
-                        </span>
+                        <span>{sid}号</span>
                         {isLeader && (
                           <span className="rounded bg-white/20 px-1 py-0.2 text-[11px] font-bold">
                             领队
@@ -989,7 +982,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
                             onClick={() => assignStudentFromPool(day.date, stu.id)}
                             className="rounded-lg border border-orange-200 bg-white px-2.5 py-1 text-xs font-semibold text-stone-800 hover:bg-orange-600 hover:text-white hover:border-orange-600 transition cursor-pointer tabular-nums"
                           >
-                            + {stu.id}号{stu.name ? ` ${stu.name}` : ''}
+                            + {stu.id}号
                           </button>
                         ))}
                       </div>

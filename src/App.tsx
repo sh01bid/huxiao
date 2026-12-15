@@ -30,6 +30,7 @@ import {
   fetchServerState,
   getSavedAdminPin,
   loadLocalState,
+  migrateState,
   pushServerState,
   saveAdminPin,
   saveLocalState,
@@ -602,7 +603,6 @@ export function App() {
             settings={state.settings}
             stations={state.stations}
             activeRound={activeRound}
-            students={state.students}
             onUpdateStations={handleUpdateStations}
             onUpdateSettings={handleUpdateSettings}
             onAutoAssignDay={handleAutoAssignDay}
@@ -654,7 +654,7 @@ export function App() {
             activeRound={activeRound}
             serverAvailable={serverCaps.available}
             onImportState={(next) => {
-              commitState(() => next);
+              commitState(() => migrateState(next));
             }}
             onResetDefault={() => {
               const fresh = createDefaultState();

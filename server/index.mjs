@@ -167,6 +167,13 @@ const server = http.createServer(async (req, res) => {
       if (!body?.state || !Array.isArray(body.state.rounds)) {
         return sendJson(res, 400, { error: '排班数据格式无效' });
       }
+      if (Array.isArray(body.state.students)) {
+        body.state.students = body.state.students.map((s) => {
+          if (!s || typeof s !== 'object') return s;
+          const { name: _removedName, ...rest } = s;
+          return rest;
+        });
+      }
       await persistState(body.state);
       return sendJson(res, 200, { ok: true });
     } catch (err) {

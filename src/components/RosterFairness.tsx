@@ -88,7 +88,6 @@ export const RosterFairness: React.FC<RosterFairnessProps> = ({
       {
         id,
         active: true,
-        name: '',
         note: '新加入学号',
         pastDutyCount: 0,
         deferredPriority: false,
@@ -237,10 +236,10 @@ export const RosterFairness: React.FC<RosterFairnessProps> = ({
           <div>
             <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
               <Users className="h-5 w-5 text-orange-600" />
-              班级学号花名册（隐私友好：默认仅用学号，姓名选填）
+              班级学号花名册（隐私保护：全程仅用学号，不采集姓名）
             </h2>
             <p className="text-xs text-stone-500 mt-0.5">
-              已按四（18）班实际情况自动标记 27号、39号 为已休学，11号、38号 为本轮请假（当前共 {activeStudents.length} 位在编学生）。可备注家长称呼或不便日期。
+              已按四（18）班实际情况自动标记 27号、39号 为已休学，11号、38号 为本轮请假（当前共 {activeStudents.length} 位在编学生）。仅记录排班状态备注，不填写个人姓名。
             </p>
           </div>
 
@@ -305,8 +304,7 @@ export const RosterFairness: React.FC<RosterFairnessProps> = ({
               <tr>
                 <th className="px-3 py-2.5 font-semibold">学号</th>
                 <th className="px-3 py-2.5 font-semibold">状态</th>
-                <th className="px-3 py-2.5 font-semibold">学生/家长备注（选填）</th>
-                <th className="px-3 py-2.5 font-semibold">备注说明</th>
+                <th className="px-3 py-2.5 font-semibold">排班备注（勿填姓名）</th>
                 <th className="px-3 py-2.5 font-semibold text-center">累计执勤</th>
                 <th className="px-3 py-2.5 font-semibold text-center">下轮优先</th>
               </tr>
@@ -349,19 +347,10 @@ export const RosterFairness: React.FC<RosterFairnessProps> = ({
                     <td className="px-3 py-2">
                       <input
                         type="text"
-                        value={stu.name ?? ''}
-                        onChange={(e) => patchStudent(stu.id, { name: e.target.value })}
-                        placeholder="如：智皓妈妈"
-                        className="w-28 sm:w-36 rounded-lg border border-stone-200 bg-white px-2 py-1 text-xs text-stone-800 focus:border-orange-500 focus:outline-none"
-                      />
-                    </td>
-                    <td className="px-3 py-2">
-                      <input
-                        type="text"
                         value={stu.note ?? ''}
                         onChange={(e) => patchStudent(stu.id, { note: e.target.value })}
-                        placeholder="如：周一早会不便"
-                        className="w-36 sm:w-48 rounded-lg border border-stone-200 bg-white px-2 py-1 text-xs text-stone-700 focus:border-orange-500 focus:outline-none"
+                        placeholder="如：本轮请假 / 周一不便"
+                        className="w-44 sm:w-60 rounded-lg border border-stone-200 bg-white px-2 py-1 text-xs text-stone-700 focus:border-orange-500 focus:outline-none"
                       />
                     </td>
                     <td className="px-3 py-2 text-center whitespace-nowrap">

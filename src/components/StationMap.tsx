@@ -6,13 +6,12 @@ import {
   Sparkles,
   Users,
 } from 'lucide-react';
-import { DutyDay, ScheduleRound, Station, Student } from '../types';
+import { DutyDay, ScheduleRound, Station } from '../types';
 import { getWeekdayCN } from '../utils/scheduler';
 
 interface StationMapProps {
   stations: Station[];
   activeRound?: ScheduleRound;
-  students?: Student[];
   initialDayDate?: string;
   onAutoAssignDay?: (day: DutyDay) => void;
   selectedStationId?: string;
@@ -40,7 +39,6 @@ const PIN_COORDS: Record<string, PinCoord> = {
 export const StationMap: React.FC<StationMapProps> = ({
   stations,
   activeRound,
-  students = [],
   initialDayDate,
   onAutoAssignDay,
   selectedStationId: controlledSelectedId,
@@ -64,8 +62,6 @@ export const StationMap: React.FC<StationMapProps> = ({
       activeRound?.days.find((d) => d.date === selectedDayDate) ?? activeRound?.days[0],
     [activeRound, selectedDayDate]
   );
-
-  const studentMap = useMemo(() => new Map(students.map((s) => [s.id, s])), [students]);
 
   const stationAssignMap = useMemo(() => {
     const map = new Map<string, number[]>();
@@ -627,7 +623,6 @@ export const StationMap: React.FC<StationMapProps> = ({
                   {selectedAssignedIds.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       {selectedAssignedIds.map((sid) => {
-                        const stu = studentMap.get(sid);
                         const isLeader = activeDay.leaderId === sid;
                         return (
                           <span
@@ -639,7 +634,7 @@ export const StationMap: React.FC<StationMapProps> = ({
                             }`}
                           >
                             {isLeader && <Crown className="h-3 w-3" />}
-                            {sid}号{stu?.name ? ` ${stu.name}` : ''}
+                            {sid}号
                             {isLeader ? ' (领队)' : ''}
                           </span>
                         );

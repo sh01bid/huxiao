@@ -1,6 +1,6 @@
 import { AppState, Station, Student } from '../types';
 
-export const CURRENT_SCHEMA_VERSION = 5;
+export const CURRENT_SCHEMA_VERSION = 6;
 export const SUSPENDED_DEFAULT_IDS = new Set([27, 39]);
 export const INACTIVE_DEFAULT_IDS = new Set([27, 39]);
 export const LEAVE_ROUND1_IDS = new Set([11, 38]);
@@ -103,7 +103,6 @@ export function createDefaultStudents(): Student[] {
     students.push({
       id,
       active,
-      name: '',
       note: isSuspended
         ? '已休学'
         : !active

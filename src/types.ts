@@ -1,7 +1,6 @@
 export interface Student {
   id: number;
   active: boolean;
-  name?: string;
   note?: string;
   pastDutyCount: number;
   deferredPriority: boolean;

@@ -1,5 +1,5 @@
 import LZString from 'lz-string';
-import { AppState, SwapRequest } from '../types';
+import { AppState, Student, SwapRequest } from '../types';
 import {
   CURRENT_SCHEMA_VERSION,
   LEAVE_ROUND1_IDS,
@@ -97,6 +97,12 @@ export function migrateState(raw: AppState): AppState {
         : s
     );
   }
+
+  // Always strip any legacy personal name field for privacy
+  nextStudents = nextStudents.map((s) => {
+    const { name: _removedName, ...rest } = s as Student & { name?: string };
+    return rest;
+  });
 
   let nextRounds =
     needsV2Upgrade && hasLegacyStations
@@ -301,7 +307,6 @@ export async function submitServerSwapRequest(
 
 export function exportScheduleToCsv(state: AppState): string {
   const round = state.rounds.find((r) => r.id === state.activeRoundId) ?? state.rounds[0];
-  const studentMap = new Map(state.students.map((s) => [s.id, s]));
   const rows: string[][] = [['日期', '星期', '领队学号', '执勤学号列表', '总人数', '备注']];
 
   const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
@@ -311,8 +316,7 @@ export function exportScheduleToCsv(state: AppState): string {
       parts.length === 3 ? weekdays[new Date(parts[0], parts[1] - 1, parts[2]).getDay()] : '';
     const listStr = day.studentIds
       .map((id) => {
-        const name = studentMap.get(id)?.name?.trim();
-        const label = name ? `${id}号(${name})` : `${id}号`;
+        const label = `${id}号`;
         return day.leaderId === id ? `${label}[领队]` : label;
       })
       .join('、');

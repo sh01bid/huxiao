@@ -13,7 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { OFFICIAL_DOC_INFO } from '../data/defaultState';
-import { AppSettings, DutyDay, ScheduleRound, Station, Student } from '../types';
+import { AppSettings, DutyDay, ScheduleRound, Station } from '../types';
 import { getMinRequiredDaily, getStandardDaily } from '../utils/scheduler';
 import { StationMap } from './StationMap';
 
@@ -21,7 +21,6 @@ interface StationsGuideProps {
   settings: AppSettings;
   stations: Station[];
   activeRound: ScheduleRound;
-  students: Student[];
   onUpdateStations: (next: Station[]) => void;
   onUpdateSettings: (next: AppSettings) => void;
   onAutoAssignDay: (day: DutyDay) => void;
@@ -55,7 +54,6 @@ export const StationsGuide: React.FC<StationsGuideProps> = ({
   settings,
   stations,
   activeRound,
-  students,
   onUpdateStations,
   onUpdateSettings,
   onAutoAssignDay,
@@ -136,7 +134,6 @@ export const StationsGuide: React.FC<StationsGuideProps> = ({
       <StationMap
         stations={stations}
         activeRound={activeRound}
-        students={students}
         onAutoAssignDay={onAutoAssignDay}
         selectedStationId={selectedMapStationId}
         onSelectStation={setSelectedMapStationId}
