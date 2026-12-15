@@ -592,9 +592,6 @@ export function App() {
             activeRound={activeRound}
             onReplaceActiveRound={handleReplaceActiveRound}
             onCreateNextRound={handleCreateNextRound}
-            onUpdateGraduationRounds={(n) =>
-              handleUpdateSettings({ ...state.settings, graduationTargetRounds: n })
-            }
             onGoToSchedule={() => setTab('schedule')}
             onToast={showToast}
           />

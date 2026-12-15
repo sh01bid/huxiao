@@ -110,7 +110,7 @@ export const RosterFairness: React.FC<RosterFairnessProps> = ({
               全班累计执勤公平性统计（共 {state.rounds.length} 轮记录）
             </h2>
             <p className="text-xs text-stone-500 mt-0.5">
-              追踪从四年级到五年级毕业每位同学的累计执勤次数，当前最大差值：
+              记录历次轮到本班护校时每位同学的累计执勤次数，当前最大差值：
               <strong className="text-teal-800"> {maxDuty - minDuty} 次</strong>（最少 {minDuty} 次 / 最多 {maxDuty} 次）。
             </p>
           </div>
