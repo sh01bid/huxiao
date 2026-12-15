@@ -6,7 +6,6 @@ import {
   CalendarPlus,
   CheckCircle2,
   ClipboardPaste,
-  Plus,
   Scale,
   Sparkles,
   Trash2,
@@ -84,11 +83,10 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
   const [prioritizeLowDuty, setPrioritizeLowDuty] = useState(true);
   const [autoAssignStations, setAutoAssignStations] = useState(true);
 
-  // Form state for adding a detailed pre-schedule leave (single-day / multi-day / full-round)
-  const [leaveStudentId, setLeaveStudentId] = useState<number>(activeStudents[0]?.id ?? 1);
-  const [leaveType, setLeaveType] = useState<'dates' | 'full-round'>('dates');
-  const [selectedLeaveDates, setSelectedLeaveDates] = useState<string[]>([]);
-  const [leaveReason, setLeaveReason] = useState('');
+  // Unified single-entry pre-schedule leave editor state
+  const [editingStudentId, setEditingStudentId] = useState<number>(activeStudents[0]?.id ?? 1);
+  const [datesPanelForId, setDatesPanelForId] = useState<number | null>(null);
+  const [draftReason, setDraftReason] = useState('');
 
   // WeChat text parser state
   const [wechatInput, setWechatInput] = useState('');
@@ -203,6 +201,19 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
     [wechatInput, state.students]
   );
 
+  const safeEditingId = activeStudents.some((s) => s.id === editingStudentId)
+    ? editingStudentId
+    : (activeStudents[0]?.id ?? 1);
+  const currentEditingLeave = leaveByStudentId.get(safeEditingId);
+  const activeEditMode: 'normal' | 'full-round' | 'dates' =
+    currentEditingLeave?.type === 'full-round'
+      ? 'full-round'
+      : currentEditingLeave?.type === 'dates'
+        ? 'dates'
+        : datesPanelForId === safeEditingId
+          ? 'dates'
+          : 'normal';
+
   // Switch between adjusting current round vs planning next round
   const handleSwitchPlanTarget = (nextTarget: 'current' | 'next') => {
     setPlanTarget(nextTarget);
@@ -212,75 +223,109 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
     } else {
       setStartDate(activeRound.days[0]?.date ?? '2026-12-21');
     }
-    setSelectedLeaveDates([]);
+    setDatesPanelForId(null);
   };
 
-  // Pre-schedule leave mutators (persisted via onUpdatePreScheduleLeaves)
-  const toggleQuickFullRoundLeave = (studentId: number) => {
-    const existing = leaveByStudentId.get(studentId);
-    if (existing && existing.type === 'full-round') {
-      onUpdatePreScheduleLeaves(leaves.filter((l) => l.studentId !== studentId));
-      return;
-    }
-    const next = [
-      ...leaves.filter((l) => l.studentId !== studentId),
-      {
-        studentId,
-        type: 'full-round' as const,
-        reason: existing?.reason || '本轮请假',
-      },
-    ].sort((a, b) => a.studentId - b.studentId);
-    onUpdatePreScheduleLeaves(next);
+  // Unified pre-schedule leave mutators (instant apply, no redundant submit step)
+  const handleSelectStudent = (studentId: number) => {
+    setEditingStudentId(studentId);
+    setDatesPanelForId(null);
+    setDraftReason('');
   };
 
-  const toggleDatePick = (date: string) => {
-    setSelectedLeaveDates((prev) =>
-      prev.includes(date) ? prev.filter((d) => d !== date) : [...prev, date].sort()
-    );
-  };
-
-  const handleAddDetailedLeave = () => {
-    if (!activeStudents.some((s) => s.id === leaveStudentId)) {
-      onToast('请选择有效的在编学号');
-      return;
-    }
-    if (leaveType === 'dates' && selectedLeaveDates.length === 0) {
-      onToast('请至少勾选 1 个需要避开的日期，或切换为「整轮请假」');
-      return;
-    }
-
-    const entry: PreScheduleLeave =
-      leaveType === 'full-round'
-        ? {
-            studentId: leaveStudentId,
-            type: 'full-round',
-            reason: leaveReason.trim() || '本轮请假',
-          }
-        : {
-            studentId: leaveStudentId,
-            type: 'dates',
-            dates: [...selectedLeaveDates].sort(),
-            reason: leaveReason.trim() || undefined,
-          };
-
-    const next = [...leaves.filter((l) => l.studentId !== leaveStudentId), entry].sort(
+  const upsertLeave = (entry: PreScheduleLeave) => {
+    const next = [...leaves.filter((l) => l.studentId !== entry.studentId), entry].sort(
       (a, b) => a.studentId - b.studentId
     );
     onUpdatePreScheduleLeaves(next);
-    setSelectedLeaveDates([]);
-    setLeaveReason('');
-    onToast(
-      leaveType === 'full-round'
-        ? `已登记 ${leaveStudentId}号 整轮请假，排班预览已自动避让`
-        : `已登记 ${leaveStudentId}号 避开 ${entry.dates?.map(formatMonthDayLabel).join('、')}，排班预览已自动调整`
-    );
+  };
+
+  const handleSetStudentLeaveMode = (nextMode: 'normal' | 'full-round' | 'dates') => {
+    if (nextMode === 'normal') {
+      setDatesPanelForId(null);
+      setDraftReason('');
+      if (currentEditingLeave) {
+        onUpdatePreScheduleLeaves(leaves.filter((l) => l.studentId !== safeEditingId));
+      }
+      return;
+    }
+
+    if (nextMode === 'full-round') {
+      const reason = (currentEditingLeave?.reason ?? draftReason).trim() || undefined;
+      setDatesPanelForId(null);
+      setDraftReason('');
+      upsertLeave({
+        studentId: safeEditingId,
+        type: 'full-round',
+        reason,
+      });
+      return;
+    }
+
+    // nextMode === 'dates'
+    if (currentEditingLeave?.type === 'dates') return;
+    if (currentEditingLeave?.type === 'full-round') {
+      setDraftReason(currentEditingLeave.reason ?? '');
+      onUpdatePreScheduleLeaves(leaves.filter((l) => l.studentId !== safeEditingId));
+    }
+    setDatesPanelForId(safeEditingId);
+  };
+
+  const handleToggleStudentAvoidDate = (date: string) => {
+    const existingDates =
+      currentEditingLeave?.type === 'dates' ? (currentEditingLeave.dates ?? []) : [];
+    const nextDates = existingDates.includes(date)
+      ? existingDates.filter((d) => d !== date)
+      : [...existingDates, date].sort();
+
+    if (nextDates.length === 0) {
+      setDraftReason(currentEditingLeave?.reason ?? draftReason);
+      setDatesPanelForId(safeEditingId);
+      onUpdatePreScheduleLeaves(leaves.filter((l) => l.studentId !== safeEditingId));
+      return;
+    }
+
+    const reason = (currentEditingLeave?.reason ?? draftReason).trim() || undefined;
+    if (targetDayMeta.length > 0 && targetDayMeta.every((d) => nextDates.includes(d.date))) {
+      setDatesPanelForId(null);
+      setDraftReason('');
+      upsertLeave({
+        studentId: safeEditingId,
+        type: 'full-round',
+        reason,
+      });
+      onToast(`${safeEditingId}号已避开全部 ${targetDayMeta.length} 天，已自动转为「整轮请假」`);
+      return;
+    }
+
+    setDraftReason('');
+    upsertLeave({
+      studentId: safeEditingId,
+      type: 'dates',
+      dates: nextDates,
+      reason,
+    });
+  };
+
+  const handleChangeLeaveReason = (value: string) => {
+    if (currentEditingLeave) {
+      upsertLeave({
+        ...currentEditingLeave,
+        reason: value || undefined,
+      });
+    } else {
+      setDraftReason(value);
+    }
   };
 
   const handleRemoveLeave = (studentId: number) => {
+    if (datesPanelForId === studentId) setDatesPanelForId(null);
     onUpdatePreScheduleLeaves(leaves.filter((l) => l.studentId !== studentId));
   };
 
   const handleClearAllLeaves = () => {
+    setDatesPanelForId(null);
+    setDraftReason('');
     onUpdatePreScheduleLeaves([]);
     onToast('已清空排班前请假登记');
   };
@@ -476,7 +521,7 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
               排班前请假登记 & 智能排班器（实时避让预览）
             </h2>
             <p className="text-xs text-stone-500 mt-1">
-              可先收集并登记「整轮请假」或「指定某天不便」的学号（自动云端保存），再一键按官方 {standardDaily} 人满编生成排班。
+              可先收集并登记「整轮请假」或「指定某天不便」的学号，再一键按官方 {standardDaily} 人满编生成排班。
             </p>
           </div>
 
@@ -514,10 +559,7 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
             <input
               type="date"
               value={startDate}
-              onChange={(e) => {
-                setStartDate(e.target.value);
-                setSelectedLeaveDates([]);
-              }}
+              onChange={(e) => setStartDate(e.target.value)}
               className="w-full rounded-xl border border-stone-200 px-3 py-2 text-sm tabular-nums"
             />
           </div>
@@ -525,10 +567,7 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
             <label className="block text-xs font-semibold text-stone-600 mb-1">执勤天数</label>
             <select
               value={dayCount}
-              onChange={(e) => {
-                setDayCount(Number(e.target.value));
-                setSelectedLeaveDates([]);
-              }}
+              onChange={(e) => setDayCount(Number(e.target.value))}
               className="w-full rounded-xl border border-stone-200 px-3 py-2 text-sm"
             >
               {[3, 4, 5, 6, 7].map((n) => (
@@ -614,17 +653,28 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
           </label>
         </div>
 
-        {/* Step B: Pre-Schedule Leave Registration Box */}
-        <div className="rounded-xl border border-amber-200/90 bg-amber-50/40 p-4 space-y-4">
+        {/* Step B: Unified Single-Entry Pre-Schedule Leave Registration Box */}
+        <div className="rounded-xl border border-amber-200/90 bg-amber-50/40 p-4 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <h3 className="text-sm font-bold text-amber-950 flex items-center gap-1.5">
                 <CalendarOff className="h-4 w-4 text-amber-700" />
-                排班前请假 / 避开日期登记（已登记 {leaves.length} 人，自动云端保存）
+                排班前请假 / 避开日期（已登记 {leaves.length} 人）
               </h3>
-              <p className="text-xs text-amber-900/75 mt-0.5">
-                支持「整轮请假」（整周不排、下轮优先）与「指定日期不便」（避开所选日期、仍排入本轮其他天）。
-              </p>
+              <div className="flex items-center gap-2.5 text-[11px] text-stone-500">
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-xs border border-stone-300 bg-white" />
+                  正常
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-xs bg-amber-500" />
+                  整轮请假
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-xs border border-sky-400 bg-sky-100" />
+                  避开指定日期
+                </span>
+              </div>
             </div>
             {leaves.length > 0 && (
               <button
@@ -633,7 +683,7 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
                 className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100 cursor-pointer"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                清空全部请假
+                清空全部
               </button>
             )}
           </div>
@@ -659,190 +709,171 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
             </div>
           )}
 
-          {/* Add Specific-Date / Reason Leave Form */}
-          <div className="rounded-xl border border-amber-200/80 bg-white p-3.5 space-y-3">
-            <div className="text-xs font-bold text-stone-800">
-              方式 1：登记「指定某天不便」或「带原因请假」
-            </div>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12 text-xs">
-              <div className="sm:col-span-3">
-                <label className="block text-[11px] font-medium text-stone-500 mb-1">学号</label>
-                <select
-                  value={leaveStudentId}
-                  onChange={(e) => setLeaveStudentId(Number(e.target.value))}
-                  className="w-full rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold tabular-nums"
+          {/* 1. Student Number Picker Grid (select to inspect/edit, never overwrites) */}
+          <div className="flex flex-wrap gap-1.5">
+            {activeStudents.map((stu) => {
+              const entry = leaveByStudentId.get(stu.id);
+              const isFull = entry?.type === 'full-round';
+              const isDates = entry?.type === 'dates';
+              const isSelected = safeEditingId === stu.id;
+              return (
+                <button
+                  key={stu.id}
+                  type="button"
+                  onClick={() => handleSelectStudent(stu.id)}
+                  title={
+                    isFull
+                      ? `${stu.id}号：整轮请假（点击编辑）`
+                      : isDates
+                        ? `${stu.id}号：避开 ${entry.dates?.map(formatMonthDayLabel).join('、')}（点击编辑）`
+                        : `点击设置 ${stu.id}号 请假或避开日期`
+                  }
+                  className={`rounded-lg px-2 py-1 text-xs font-semibold tabular-nums transition cursor-pointer ${
+                    isFull
+                      ? 'bg-amber-500 text-white shadow-2xs'
+                      : isDates
+                        ? 'bg-sky-100 text-sky-900 border border-sky-300 hover:bg-sky-200'
+                        : 'bg-white text-stone-700 border border-stone-200/80 hover:bg-stone-100'
+                  } ${isSelected ? 'ring-2 ring-stone-900 ring-offset-1' : ''}`}
                 >
-                  {activeStudents.map((stu) => (
-                    <option key={stu.id} value={stu.id}>
-                      {stu.id}号
-                      {leaveByStudentId.has(stu.id) ? '（已登记）' : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="sm:col-span-4">
-                <label className="block text-[11px] font-medium text-stone-500 mb-1">请假方式</label>
-                <div className="grid grid-cols-2 gap-1 rounded-lg bg-stone-100 p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setLeaveType('dates')}
-                    className={`rounded-md py-1 text-xs font-semibold transition cursor-pointer ${
-                      leaveType === 'dates'
-                        ? 'bg-sky-600 text-white'
-                        : 'text-stone-600 hover:text-stone-900'
-                    }`}
-                  >
-                    指定日期不便
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLeaveType('full-round')}
-                    className={`rounded-md py-1 text-xs font-semibold transition cursor-pointer ${
-                      leaveType === 'full-round'
-                        ? 'bg-amber-600 text-white'
-                        : 'text-stone-600 hover:text-stone-900'
-                    }`}
-                  >
-                    整轮请假
-                  </button>
-                </div>
-              </div>
-              <div className="sm:col-span-3">
-                <label className="block text-[11px] font-medium text-stone-500 mb-1">
-                  简短原因（选填，勿填姓名）
-                </label>
-                <input
-                  type="text"
-                  value={leaveReason}
-                  onChange={(e) => setLeaveReason(e.target.value)}
-                  placeholder="如：出差 / 早会"
-                  className="w-full rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs focus:border-orange-500 focus:outline-none"
-                />
-              </div>
-              <div className="sm:col-span-2 flex items-end">
+                  {stu.id}
+                  {isDates ? '·避' : ''}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 2. Instant Editor Strip for Currently Selected Student */}
+          <div className="rounded-xl border border-amber-200/80 bg-white p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center rounded-lg bg-stone-900 px-2.5 py-1 text-xs font-bold text-white tabular-nums shrink-0">
+                {safeEditingId}号
+              </span>
+
+              <div className="inline-flex rounded-lg bg-stone-100 p-0.5 text-xs font-semibold">
                 <button
                   type="button"
-                  onClick={handleAddDetailedLeave}
-                  className="w-full inline-flex items-center justify-center gap-1 rounded-lg bg-stone-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-stone-800 cursor-pointer"
+                  onClick={() => handleSetStudentLeaveMode('normal')}
+                  className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
+                    activeEditMode === 'normal'
+                      ? 'bg-white text-stone-900 shadow-2xs'
+                      : 'text-stone-600 hover:text-stone-900'
+                  }`}
                 >
-                  <Plus className="h-3.5 w-3.5" />
-                  添加登记
+                  正常排班
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSetStudentLeaveMode('full-round')}
+                  className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
+                    activeEditMode === 'full-round'
+                      ? 'bg-amber-500 text-white shadow-2xs'
+                      : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  整轮请假
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSetStudentLeaveMode('dates')}
+                  className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
+                    activeEditMode === 'dates'
+                      ? 'bg-sky-600 text-white shadow-2xs'
+                      : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  避开指定日期
                 </button>
               </div>
+
+              {activeEditMode !== 'normal' && (
+                <input
+                  type="text"
+                  value={currentEditingLeave ? (currentEditingLeave.reason ?? '') : draftReason}
+                  onChange={(e) => handleChangeLeaveReason(e.target.value)}
+                  placeholder="原因选填，如出差/早会（勿填姓名）"
+                  className="min-w-[180px] flex-1 rounded-lg border border-stone-200 px-2.5 py-1 text-xs focus:border-orange-500 focus:outline-none"
+                />
+              )}
             </div>
 
-            {leaveType === 'dates' && (
-              <div className="space-y-1.5 pt-0.5">
-                <div className="text-[11px] font-medium text-stone-500">
-                  勾选 {leaveStudentId}号 不方便执勤的日期（排班时将自动安排到其他天）：
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {targetDayMeta.map((d) => {
-                    const picked = selectedLeaveDates.includes(d.date);
-                    return (
-                      <button
-                        key={d.date}
-                        type="button"
-                        onClick={() => toggleDatePick(d.date)}
-                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold tabular-nums transition cursor-pointer ${
-                          picked
-                            ? 'border-sky-600 bg-sky-600 text-white'
-                            : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-sky-300 hover:bg-sky-50'
-                        }`}
-                      >
-                        {d.label}（{getWeekdayCN(d.date)}）
-                      </button>
-                    );
-                  })}
-                </div>
+            {activeEditMode === 'dates' && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <span className="text-[11px] font-medium text-stone-500 mr-1">
+                  点击勾选 {safeEditingId}号 不便日期（即时生效）：
+                </span>
+                {targetDayMeta.map((d) => {
+                  const picked =
+                    currentEditingLeave?.type === 'dates' &&
+                    Boolean(currentEditingLeave.dates?.includes(d.date));
+                  return (
+                    <button
+                      key={d.date}
+                      type="button"
+                      onClick={() => handleToggleStudentAvoidDate(d.date)}
+                      className={`rounded-lg border px-2.5 py-1 text-xs font-semibold tabular-nums transition cursor-pointer ${
+                        picked
+                          ? 'border-sky-600 bg-sky-600 text-white'
+                          : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-sky-300 hover:bg-sky-50'
+                      }`}
+                    >
+                      {d.label}（{getWeekdayCN(d.date)}）
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
 
-          {/* Quick 1-click Full-Round Leave Grid */}
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-stone-700">
-                方式 2：一键点击切换「整轮请假」（琥珀色=整轮请假，蓝色=已设避开日期）：
-              </span>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {activeStudents.map((stu) => {
-                const entry = leaveByStudentId.get(stu.id);
-                const isFull = entry?.type === 'full-round';
-                const isDates = entry?.type === 'dates';
-                return (
-                  <button
-                    key={stu.id}
-                    type="button"
-                    onClick={() => toggleQuickFullRoundLeave(stu.id)}
-                    title={
-                      isFull
-                        ? `${stu.id}号：整轮请假（点击取消）`
-                        : isDates
-                          ? `${stu.id}号：避开 ${entry.dates?.map(formatMonthDayLabel).join('、')}（点击改为整轮请假）`
-                          : `点击标记 ${stu.id}号 整轮请假`
-                    }
-                    className={`rounded-lg px-2 py-1 text-xs font-semibold tabular-nums transition cursor-pointer ${
-                      isFull
-                        ? 'bg-amber-500 text-white shadow-2xs'
-                        : isDates
-                          ? 'bg-sky-100 text-sky-900 border border-sky-300 hover:bg-sky-200'
-                          : 'bg-white text-stone-700 border border-stone-200/80 hover:bg-stone-100'
-                    }`}
-                  >
-                    {stu.id}
-                    {isDates ? '·避' : ''}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Registered Leaves List */}
+          {/* 3. Compact Registered Leaves Summary Pills (click pill to jump & edit) */}
           {leaves.length > 0 && (
-            <div className="space-y-1.5 pt-1 border-t border-amber-200/70">
-              <div className="text-xs font-semibold text-stone-700">当前生效的排班前请假清单：</div>
-              <div className="flex flex-wrap gap-2">
-                {leaves.map((item) => {
-                  const isFull = item.type === 'full-round';
-                  const validDates = (item.dates ?? []).filter((d) => targetDateSet.has(d));
-                  const outOfRange = !isFull && validDates.length === 0;
-                  return (
-                    <div
-                      key={item.studentId}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs ${
-                        isFull
-                          ? 'border-amber-300 bg-amber-100/80 text-amber-950'
-                          : outOfRange
-                            ? 'border-stone-200 bg-stone-100 text-stone-500'
-                            : 'border-sky-200 bg-sky-50 text-sky-950'
-                      }`}
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <span className="text-[11px] font-semibold text-stone-500 mr-0.5">已登记：</span>
+              {leaves.map((item) => {
+                const isFull = item.type === 'full-round';
+                const validDates = (item.dates ?? []).filter((d) => targetDateSet.has(d));
+                const outOfRange = !isFull && validDates.length === 0;
+                const isSelected = safeEditingId === item.studentId;
+                return (
+                  <div
+                    key={item.studentId}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs transition ${
+                      isFull
+                        ? 'border-amber-300 bg-amber-100/80 text-amber-950'
+                        : outOfRange
+                          ? 'border-stone-200 bg-stone-100 text-stone-500'
+                          : 'border-sky-200 bg-sky-50 text-sky-950'
+                    } ${isSelected ? 'ring-1 ring-stone-900' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleSelectStudent(item.studentId)}
+                      className="inline-flex items-center gap-1 cursor-pointer text-left"
                     >
                       <span className="font-bold tabular-nums">{item.studentId}号</span>
                       <span>
                         {isFull
                           ? '整轮请假'
-                          : `避开 ${(item.dates ?? []).map((d) => `${formatMonthDayLabel(d)}(${getWeekdayCN(d)})`).join('、')}`}
+                          : `避 ${(item.dates ?? []).map((d) => formatMonthDayLabel(d)).join('/')}`}
                       </span>
                       {item.reason && (
                         <span className="opacity-75">· {item.reason}</span>
                       )}
                       {outOfRange && (
-                        <span className="text-[10px] text-stone-400">(不在当前日期内)</span>
+                        <span className="text-[10px] text-stone-400">(非当前日期)</span>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveLeave(item.studentId)}
-                        aria-label={`移除 ${item.studentId}号 请假登记`}
-                        className="ml-0.5 rounded p-0.5 hover:bg-black/10 cursor-pointer"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveLeave(item.studentId)}
+                      aria-label={`移除 ${item.studentId}号 请假登记`}
+                      className="rounded p-0.5 hover:bg-black/10 cursor-pointer"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
