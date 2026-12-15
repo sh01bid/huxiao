@@ -1,5 +1,5 @@
 import LZString from 'lz-string';
-import { AppState, Student, SwapRequest } from '../types';
+import { AppState, PreScheduleLeave, Student, SwapRequest } from '../types';
 import {
   CURRENT_SCHEMA_VERSION,
   LEAVE_ROUND1_IDS,
@@ -31,6 +31,8 @@ export function migrateState(raw: AppState): AppState {
   const needsV4Upgrade = !raw.schemaVersion || raw.schemaVersion < 4;
   // Upgrade schemaVersion < 5: mark #11 as active & on leave for round 1 (本轮请假)
   const needsV5Upgrade = !raw.schemaVersion || raw.schemaVersion < 5;
+  // Upgrade schemaVersion < 7: initialize preScheduleLeaves from active round deferredIds
+  const needsV7Upgrade = !raw.schemaVersion || raw.schemaVersion < 7;
   const legacyStationIds = new Set([
     'bus-stop',
     'gate-east',
@@ -131,6 +133,23 @@ export function migrateState(raw: AppState): AppState {
     });
   }
 
+  const activeIdSet = new Set(nextStudents.filter((s) => s.active).map((s) => s.id));
+  const activeRound =
+    nextRounds.find((r) => r.id === raw.activeRoundId) ?? nextRounds[0];
+  let nextPreScheduleLeaves: PreScheduleLeave[] = Array.isArray(raw.preScheduleLeaves)
+    ? raw.preScheduleLeaves.filter((l) => activeIdSet.has(l.studentId))
+    : [];
+
+  if (needsV7Upgrade && nextPreScheduleLeaves.length === 0 && activeRound?.deferredIds?.length) {
+    nextPreScheduleLeaves = activeRound.deferredIds
+      .filter((id) => activeIdSet.has(id))
+      .map((studentId) => ({
+        studentId,
+        type: 'full-round' as const,
+        reason: '本轮请假',
+      }));
+  }
+
   return {
     ...raw,
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -138,6 +157,7 @@ export function migrateState(raw: AppState): AppState {
     students: nextStudents,
     stations: nextStations,
     rounds: nextRounds,
+    preScheduleLeaves: nextPreScheduleLeaves,
   };
 }
 

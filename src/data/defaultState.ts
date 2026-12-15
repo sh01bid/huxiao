@@ -1,6 +1,6 @@
 import { AppState, Station, Student } from '../types';
 
-export const CURRENT_SCHEMA_VERSION = 6;
+export const CURRENT_SCHEMA_VERSION = 7;
 export const SUSPENDED_DEFAULT_IDS = new Set([27, 39]);
 export const INACTIVE_DEFAULT_IDS = new Set([27, 39]);
 export const LEAVE_ROUND1_IDS = new Set([11, 38]);
@@ -250,5 +250,10 @@ export function createDefaultState(): AppState {
       },
     ],
     swapRequests: [],
+    preScheduleLeaves: DEFERRED_ROUND1_IDS.map((studentId) => ({
+      studentId,
+      type: 'full-round',
+      reason: '本轮请假',
+    })),
   };
 }

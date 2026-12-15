@@ -58,6 +58,13 @@ export interface SwapRequest {
   status: 'pending' | 'approved' | 'rejected';
 }
 
+export interface PreScheduleLeave {
+  studentId: number;
+  type: 'full-round' | 'dates';
+  dates?: string[]; // YYYY-MM-DD dates the student cannot attend (when type === 'dates')
+  reason?: string;  // optional short reason (e.g. 出差 / 开会, no personal names)
+}
+
 export interface AppSettings {
   classTitle: string;
   classShortName: string;
@@ -79,6 +86,7 @@ export interface AppState {
   rounds: ScheduleRound[];
   activeRoundId: string;
   swapRequests: SwapRequest[];
+  preScheduleLeaves?: PreScheduleLeave[];
 }
 
 export interface ValidationIssue {

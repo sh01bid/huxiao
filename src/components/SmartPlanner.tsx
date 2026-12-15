@@ -2,22 +2,28 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  CalendarOff,
   CalendarPlus,
   CheckCircle2,
   ClipboardPaste,
+  Plus,
   Scale,
   Sparkles,
+  Trash2,
   Users,
   Wand2,
+  X,
 } from 'lucide-react';
 import {
   SAMPLE_WECHAT_1139,
   SAMPLE_WECHAT_1144,
   SAMPLE_WECHAT_1204,
 } from '../data/defaultState';
-import { AppState, ScheduleMode, ScheduleRound } from '../types';
+import { AppState, PreScheduleLeave, ScheduleMode, ScheduleRound } from '../types';
 import {
+  formatMonthDayLabel,
   generateSchedulePlan,
+  generateWorkdays,
   getMinRequiredDaily,
   getNextMondayAfter,
   getStandardDaily,
@@ -35,6 +41,7 @@ interface SmartPlannerProps {
     meta: { mode: ScheduleMode; dailyTarget: number; name?: string }
   ) => void;
   onCreateNextRound: (newRound: ScheduleRound, markCurrentCompleted: boolean) => void;
+  onUpdatePreScheduleLeaves: (next: PreScheduleLeave[]) => void;
   onGoToSchedule: () => void;
   onToast: (msg: string) => void;
 }
@@ -44,6 +51,7 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
   activeRound,
   onReplaceActiveRound,
   onCreateNextRound,
+  onUpdatePreScheduleLeaves,
   onGoToSchedule,
   onToast,
 }) => {
@@ -54,6 +62,18 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
     [state.students]
   );
 
+  // Saved pre-schedule leaves (persisted to localStorage & server)
+  const leaves = useMemo(
+    () =>
+      [...(state.preScheduleLeaves ?? [])]
+        .filter((l) => activeStudents.some((s) => s.id === l.studentId))
+        .sort((a, b) => a.studentId - b.studentId),
+    [state.preScheduleLeaves, activeStudents]
+  );
+
+  // Planning target: edit current round vs plan a new upcoming round
+  const [planTarget, setPlanTarget] = useState<'current' | 'next'>('current');
+
   // Generator controls (default to official 8-person standard)
   const [startDate, setStartDate] = useState(activeRound.days[0]?.date ?? '2026-12-21');
   const [dayCount, setDayCount] = useState(activeRound.days.length || 5);
@@ -63,10 +83,42 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
   const [prioritizeDeferred, setPrioritizeDeferred] = useState(true);
   const [prioritizeLowDuty, setPrioritizeLowDuty] = useState(true);
   const [autoAssignStations, setAutoAssignStations] = useState(true);
-  const [excludedIds, setExcludedIds] = useState<number[]>(activeRound.deferredIds);
+
+  // Form state for adding a detailed pre-schedule leave (single-day / multi-day / full-round)
+  const [leaveStudentId, setLeaveStudentId] = useState<number>(activeStudents[0]?.id ?? 1);
+  const [leaveType, setLeaveType] = useState<'dates' | 'full-round'>('dates');
+  const [selectedLeaveDates, setSelectedLeaveDates] = useState<string[]>([]);
+  const [leaveReason, setLeaveReason] = useState('');
 
   // WeChat text parser state
   const [wechatInput, setWechatInput] = useState('');
+
+  // Target dates generated from current startDate + dayCount
+  const targetDayMeta = useMemo(
+    () => generateWorkdays(startDate, dayCount, skipWeekends),
+    [startDate, dayCount, skipWeekends]
+  );
+  const targetDateSet = useMemo(() => new Set(targetDayMeta.map((d) => d.date)), [targetDayMeta]);
+
+  // Split saved leaves into full-round excludedIds & per-day unavailable map
+  const { fullRoundLeaveIds, unavailableDatesByStudent, leaveByStudentId } = useMemo(() => {
+    const fullIds: number[] = [];
+    const dateMap: Record<number, string[]> = {};
+    const byId = new Map<number, PreScheduleLeave>();
+    for (const item of leaves) {
+      byId.set(item.studentId, item);
+      if (item.type === 'full-round') {
+        fullIds.push(item.studentId);
+      } else if (item.dates && item.dates.length > 0) {
+        dateMap[item.studentId] = [...item.dates].sort();
+      }
+    }
+    return {
+      fullRoundLeaveIds: fullIds,
+      unavailableDatesByStudent: dateMap,
+      leaveByStudentId: byId,
+    };
+  }, [leaves]);
 
   const historicalCounts = useMemo(
     () =>
@@ -81,13 +133,21 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
     [state.students, state.rounds]
   );
 
-  const priorityIdsForRegen = useMemo(() => {
+  const priorityIdsForCurrent = useMemo(() => {
     const set = new Set<number>();
     for (const s of state.students) {
       if (s.deferredPriority) set.add(s.id);
     }
     return set;
   }, [state.students]);
+
+  const priorityIdsForNext = useMemo(
+    () => new Set<number>(activeRound.deferredIds),
+    [activeRound.deferredIds]
+  );
+
+  const effectiveCounts = planTarget === 'next' ? countsIncludingActive : historicalCounts;
+  const effectivePriorityIds = planTarget === 'next' ? priorityIdsForNext : priorityIdsForCurrent;
 
   const previewPlan = useMemo(
     () =>
@@ -101,11 +161,12 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
           dailyTarget: mode === 'fixed-7' ? Math.max(minRequired, 7) : customDaily,
           prioritizeDeferred,
           prioritizeLowDuty,
-          excludedIds,
+          excludedIds: fullRoundLeaveIds,
+          unavailableDatesByStudent,
           autoAssignStations,
         },
-        historicalCounts,
-        priorityIdsForRegen
+        effectiveCounts,
+        effectivePriorityIds
       ),
     [
       state,
@@ -117,10 +178,11 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
       minRequired,
       prioritizeDeferred,
       prioritizeLowDuty,
-      excludedIds,
+      fullRoundLeaveIds,
+      unavailableDatesByStudent,
       autoAssignStations,
-      historicalCounts,
-      priorityIdsForRegen,
+      effectiveCounts,
+      effectivePriorityIds,
     ]
   );
 
@@ -128,22 +190,144 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
   const backupWeeklySlots = Math.min(activeStudents.length, backupDaily * 5);
   const backupSkipped = Math.max(0, activeStudents.length - backupWeeklySlots);
 
+  const allInEligibleCount = Math.max(0, activeStudents.length - fullRoundLeaveIds.length);
   const allInSplitLabel = useMemo(() => {
-    const n = activeStudents.length;
+    const n = allInEligibleCount;
     const base = Math.floor(n / 5);
     const extra = n % 5;
     return Array.from({ length: 5 }, (_, i) => (i >= 5 - extra ? base + 1 : base)).join('/');
-  }, [activeStudents.length]);
+  }, [allInEligibleCount]);
 
   const parsedWechat = useMemo(
     () => (wechatInput.trim() ? parseWechatScheduleText(wechatInput, state.students) : null),
     [wechatInput, state.students]
   );
 
-  const toggleExcluded = (id: number) => {
-    setExcludedIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id].sort((a, b) => a - b)
+  // Switch between adjusting current round vs planning next round
+  const handleSwitchPlanTarget = (nextTarget: 'current' | 'next') => {
+    setPlanTarget(nextTarget);
+    if (nextTarget === 'next') {
+      const lastDate = activeRound.days[activeRound.days.length - 1]?.date ?? '2026-12-25';
+      setStartDate(getNextMondayAfter(lastDate));
+    } else {
+      setStartDate(activeRound.days[0]?.date ?? '2026-12-21');
+    }
+    setSelectedLeaveDates([]);
+  };
+
+  // Pre-schedule leave mutators (persisted via onUpdatePreScheduleLeaves)
+  const toggleQuickFullRoundLeave = (studentId: number) => {
+    const existing = leaveByStudentId.get(studentId);
+    if (existing && existing.type === 'full-round') {
+      onUpdatePreScheduleLeaves(leaves.filter((l) => l.studentId !== studentId));
+      return;
+    }
+    const next = [
+      ...leaves.filter((l) => l.studentId !== studentId),
+      {
+        studentId,
+        type: 'full-round' as const,
+        reason: existing?.reason || '本轮请假',
+      },
+    ].sort((a, b) => a.studentId - b.studentId);
+    onUpdatePreScheduleLeaves(next);
+  };
+
+  const toggleDatePick = (date: string) => {
+    setSelectedLeaveDates((prev) =>
+      prev.includes(date) ? prev.filter((d) => d !== date) : [...prev, date].sort()
     );
+  };
+
+  const handleAddDetailedLeave = () => {
+    if (!activeStudents.some((s) => s.id === leaveStudentId)) {
+      onToast('请选择有效的在编学号');
+      return;
+    }
+    if (leaveType === 'dates' && selectedLeaveDates.length === 0) {
+      onToast('请至少勾选 1 个需要避开的日期，或切换为「整轮请假」');
+      return;
+    }
+
+    const entry: PreScheduleLeave =
+      leaveType === 'full-round'
+        ? {
+            studentId: leaveStudentId,
+            type: 'full-round',
+            reason: leaveReason.trim() || '本轮请假',
+          }
+        : {
+            studentId: leaveStudentId,
+            type: 'dates',
+            dates: [...selectedLeaveDates].sort(),
+            reason: leaveReason.trim() || undefined,
+          };
+
+    const next = [...leaves.filter((l) => l.studentId !== leaveStudentId), entry].sort(
+      (a, b) => a.studentId - b.studentId
+    );
+    onUpdatePreScheduleLeaves(next);
+    setSelectedLeaveDates([]);
+    setLeaveReason('');
+    onToast(
+      leaveType === 'full-round'
+        ? `已登记 ${leaveStudentId}号 整轮请假，排班预览已自动避让`
+        : `已登记 ${leaveStudentId}号 避开 ${entry.dates?.map(formatMonthDayLabel).join('、')}，排班预览已自动调整`
+    );
+  };
+
+  const handleRemoveLeave = (studentId: number) => {
+    onUpdatePreScheduleLeaves(leaves.filter((l) => l.studentId !== studentId));
+  };
+
+  const handleClearAllLeaves = () => {
+    onUpdatePreScheduleLeaves([]);
+    onToast('已清空排班前请假登记');
+  };
+
+  const handleApplyPreviewPlan = () => {
+    const modeLabel =
+      mode === 'fixed-7'
+        ? '7人备用轮岗'
+        : mode === 'all-in'
+          ? '全员覆盖'
+          : `官方${previewPlan.dailyTarget}人满编`;
+
+    if (planTarget === 'next') {
+      const nextRoundNum = state.rounds.length + 1;
+      const newRound: ScheduleRound = {
+        id: `round-${Date.now()}`,
+        name: `第${nextRoundNum}轮 · ${previewPlan.days[0]?.label}-${previewPlan.days[previewPlan.days.length - 1]?.label}（${modeLabel}）`,
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        mode,
+        dailyTarget: previewPlan.dailyTarget,
+        days: previewPlan.days,
+        deferredIds: previewPlan.deferredIds,
+        status: 'active',
+      };
+      onCreateNextRound(newRound, true);
+      onToast(
+        `已归档本轮并生成第${nextRoundNum}轮排班${
+          leaves.length > 0 ? `（已自动按 ${leaves.length} 条请假登记避让）` : ''
+        }`
+      );
+      onGoToSchedule();
+      return;
+    }
+
+    onReplaceActiveRound(previewPlan.days, previewPlan.deferredIds, {
+      mode,
+      dailyTarget: previewPlan.dailyTarget,
+    });
+    onToast(
+      `已按请假预设更新当前排班${
+        previewPlan.avoidedLeaves.length > 0
+          ? `（自动避开 ${previewPlan.avoidedLeaves.length} 位同学的不便日期）`
+          : ''
+      }`
+    );
+    onGoToSchedule();
   };
 
   const applyQuickPreset = (preset: 'fixed-7' | 'all-42' | 'final-1204') => {
@@ -159,7 +343,8 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
           dailyTarget: Math.max(minRequired, 7),
           prioritizeDeferred: false,
           prioritizeLowDuty: true,
-          excludedIds: [],
+          excludedIds: fullRoundLeaveIds,
+          unavailableDatesByStudent,
           autoAssignStations: true,
         },
         historicalCounts,
@@ -188,7 +373,8 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
           dailyTarget: 9,
           prioritizeDeferred: false,
           prioritizeLowDuty: true,
-          excludedIds: [],
+          excludedIds: fullRoundLeaveIds,
+          unavailableDatesByStudent,
           autoAssignStations: true,
         },
         historicalCounts,
@@ -198,9 +384,9 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
       onReplaceActiveRound(plan.days, plan.deferredIds, {
         mode: 'all-in',
         dailyTarget: plan.dailyTarget,
-        name: `第${state.rounds.length}轮 · ${plan.days[0]?.label}-${plan.days[plan.days.length - 1]?.label}（${activeStudents.length}人全员覆盖）`,
+        name: `第${state.rounds.length}轮 · ${plan.days[0]?.label}-${plan.days[plan.days.length - 1]?.label}（${allInEligibleCount}人全员覆盖）`,
       });
-      onToast(`已切换为「${activeStudents.length}人全员5天排完」方案（${splitStr}人）`);
+      onToast(`已按当前请假设置排完 ${allInEligibleCount} 人（每日 ${splitStr} 人）`);
       onGoToSchedule();
       return;
     }
@@ -231,67 +417,11 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
     onGoToSchedule();
   };
 
-  const handleGenerateNextRound = () => {
-    const lastDate = activeRound.days[activeRound.days.length - 1]?.date ?? '2026-12-25';
-    const nextStart = getNextMondayAfter(lastDate);
-    const carryoverSet = new Set<number>(activeRound.deferredIds);
-    const nextRoundNum = state.rounds.length + 1;
-
-    const nextMode: ScheduleMode =
-      activeRound.mode === 'fixed-7'
-        ? 'fixed-7'
-        : activeRound.mode === 'all-in'
-          ? 'all-in'
-          : 'custom';
-    const nextDailyTarget =
-      nextMode === 'fixed-7' ? Math.max(minRequired, 7) : Math.max(standardDaily, 8);
-    const modeLabel =
-      nextMode === 'fixed-7'
-        ? '7人备用轮岗'
-        : nextMode === 'all-in'
-          ? '全员覆盖'
-          : `官方${nextDailyTarget}人满编`;
-
-    const plan = generateSchedulePlan(
-      state,
-      {
-        startDate: nextStart,
-        dayCount: 5,
-        skipWeekends: true,
-        mode: nextMode,
-        dailyTarget: nextDailyTarget,
-        prioritizeDeferred: true,
-        prioritizeLowDuty: true,
-        excludedIds: [],
-        autoAssignStations: true,
-      },
-      countsIncludingActive,
-      carryoverSet
-    );
-
-    const newRound: ScheduleRound = {
-      id: `round-${Date.now()}`,
-      name: `第${nextRoundNum}轮 · ${plan.days[0]?.label}-${plan.days[plan.days.length - 1]?.label}（${modeLabel}）`,
-      version: 1,
-      updatedAt: new Date().toISOString(),
-      mode: nextMode,
-      dailyTarget: plan.dailyTarget,
-      days: plan.days,
-      deferredIds: plan.deferredIds,
-      status: 'active',
-    };
-
-    onCreateNextRound(newRound, true);
-    onToast(`已归档本轮并生成第${nextRoundNum}轮排班（上轮延后与少次学号已自动优先）`);
-    onGoToSchedule();
-  };
-
   const handleImportParsedWechat = () => {
     if (!parsedWechat || parsedWechat.days.length === 0) {
       onToast('未能从文本中识别出有效的日期与学号');
       return;
     }
-    // Deduplicate automatically on import so the resulting board is clean
     const seen = new Set<number>();
     const days = parsedWechat.days.map((d) => {
       const cleanIds = d.studentIds.filter((id) => {
@@ -330,153 +460,64 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
     onGoToSchedule();
   };
 
+  const hasOverlapWithPrevDeferred =
+    planTarget === 'next' &&
+    activeRound.deferredIds.length > 0 &&
+    fullRoundLeaveIds.some((id) => activeRound.deferredIds.includes(id));
+
   return (
     <div className="space-y-6">
-      {/* Section 1: Official 8-person standard (primary) vs 7-person backup */}
-      <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs space-y-4">
-        <div>
-          <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
-            <Scale className="h-5 w-5 text-violet-700" />
-            排班方案：官方 8 人满编（优先） vs 7 人精简轮岗（备用）
-          </h2>
-          <p className="text-xs text-stone-500 mt-1">
-            优先严格按照《2026学年护校工作提示》满编 {standardDaily} 人执行（1~5号位共 6 处点位），7 人精简轮岗保留作为人手紧张时的备用方案。
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {/* Scheme A (Primary): Official 8-person / Full coverage */}
-          <div className="flex flex-col justify-between rounded-2xl border-2 border-violet-500/70 bg-gradient-to-b from-violet-50/60 to-white p-4 space-y-3">
-            <div className="space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-violet-700 px-2.5 py-0.5 text-xs font-semibold text-white">
-                    优先主用 · 贴合官方《工作提示》
-                  </span>
-                  <h3 className="mt-1.5 text-base font-bold text-stone-900">
-                    方案 A：官方 {standardDaily} 人满编排班（推荐）
-                  </h3>
-                </div>
-                <Users className="h-5 w-5 text-violet-600 shrink-0" />
-              </div>
-
-              <ul className="space-y-1.5 text-xs text-stone-700">
-                <li>
-                  • 严格满足官方 1~5号位满编 <strong>{standardDaily} 人</strong>（1号位2人、2号位1人、3号位1人、4号位2人、5号位校门口1人+对面弄堂1人）。
-                </li>
-                <li>
-                  • 当前在编 <strong>{activeStudents.length} 人</strong>（27/39号休学）：本轮 12:04 版每日刚好 8 人（40 人上岗，<strong>11、38 号本轮请假延后至下次优先补班</strong>）；也可切换 {activeStudents.length} 人全员 5 天排完（{allInSplitLabel}）。
-                </li>
-                <li>
-                  • 以后再轮到本班护校时，系统自动优先安排上次请假延后或累计执勤较少的同学，确保长期公平。
-                </li>
-              </ul>
-            </div>
-
-            <div className="space-y-2.5 pt-1">
-              <div className="rounded-xl bg-white border border-violet-100 p-2.5 text-xs text-stone-600">
-                <span className="font-semibold text-stone-800">官方满编快捷预设：</span>
-                一键恢复本轮 12:04 官方 8 人版，或切换为 {activeStudents.length} 人全员覆盖（{allInSplitLabel}），不丢花名册。
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => applyQuickPreset('final-1204')}
-                  className="inline-flex items-center justify-center gap-1 rounded-xl bg-violet-700 px-3 py-2.5 text-xs font-semibold text-white hover:bg-violet-800 transition cursor-pointer"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  恢复12:04版(每日8人·11/38请假)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyQuickPreset('all-42')}
-                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-violet-300 bg-white px-3 py-2.5 text-xs font-semibold text-violet-800 hover:bg-violet-50 transition cursor-pointer"
-                >
-                  套用{activeStudents.length}人全员({allInSplitLabel})
-                </button>
-              </div>
-            </div>
+      {/* Section 1: Pre-Schedule Leave Registration & Live Auto-Scheduler */}
+      <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs space-y-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
+              <Wand2 className="h-5 w-5 text-orange-600" />
+              排班前请假登记 & 智能排班器（实时避让预览）
+            </h2>
+            <p className="text-xs text-stone-500 mt-1">
+              可先收集并登记「整轮请假」或「指定某天不便」的学号（自动云端保存），再一键按官方 {standardDaily} 人满编生成排班。
+            </p>
           </div>
 
-          {/* Scheme B (Backup): 7-person rotation */}
-          <div className="flex flex-col justify-between rounded-2xl border border-stone-200 bg-stone-50/50 p-4 space-y-3">
-            <div className="space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-stone-200 px-2.5 py-0.5 text-xs font-semibold text-stone-700">
-                    备用方案 · 暂不启用（人手紧张时可选）
-                  </span>
-                  <h3 className="mt-1.5 text-base font-bold text-stone-800">
-                    方案 B（备用）：每日 {backupDaily} 人精简轮岗（5天共 {backupWeeklySlots} 人）
-                  </h3>
-                </div>
-                <Users className="h-5 w-5 text-stone-500 shrink-0" />
-              </div>
-
-              <ul className="space-y-1.5 text-xs text-stone-600">
-                <li>
-                  • 仅在多人请假、凑不满 8 人时作为备用：4号位改由 1 人值守，7 人仍可覆全 6 处点位（1号位仍保持 2 人）。
-                </li>
-                <li>
-                  • 每轮上岗 <strong>{backupWeeklySlots}</strong> 人，未排入的{' '}
-                  <strong>{backupSkipped}</strong> 人自动标记为下次轮到本班时优先安排，确保不漏不重。
-                </li>
-                <li>
-                  • 随时可在下方或左侧一键切回官方 8 人满编，不会影响花名册与历史记录。
-                </li>
-              </ul>
-            </div>
-
+          {/* Target switcher */}
+          <div className="inline-flex rounded-xl bg-stone-100 p-1 text-xs font-semibold shrink-0 self-start">
             <button
               type="button"
-              onClick={() => applyQuickPreset('fixed-7')}
-              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-xs font-semibold text-stone-700 hover:bg-stone-100 transition cursor-pointer"
+              onClick={() => handleSwitchPlanTarget('current')}
+              className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${
+                planTarget === 'current'
+                  ? 'bg-white text-stone-900 shadow-2xs'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
             >
-              切换为备用「每日7人精简轮岗」
+              调整当前轮
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSwitchPlanTarget('next')}
+              className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${
+                planTarget === 'next'
+                  ? 'bg-orange-600 text-white shadow-2xs'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              规划新一轮（归档当前）
             </button>
           </div>
         </div>
 
-        {/* Next Round Rollover CTA */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl bg-orange-50/80 border border-orange-200 px-4 py-3">
-          <div className="text-xs text-orange-950">
-            <strong className="text-sm">下次再轮到本班执勤时，一键生成新一轮排班：</strong>
-            <p className="mt-0.5 text-orange-800">
-              自动归档本轮计入历史执勤次数，并把本轮请假/延后的{' '}
-              <strong>
-                {activeRound.deferredIds.length > 0
-                  ? `${activeRound.deferredIds.map((id) => `${id}号`).join('、')}`
-                  : '0人'}
-              </strong>{' '}
-              优先安排到下一轮（生成后可按实际通知日期修改）！
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleGenerateNextRound}
-            className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-orange-600 px-4 py-2 text-xs font-semibold text-white hover:bg-orange-700 transition cursor-pointer"
-          >
-            <CalendarPlus className="h-4 w-4" />
-            归档本轮并生成下一轮
-          </button>
-        </div>
-      </div>
-
-      {/* Section 2: Custom Auto-Scheduler */}
-      <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs space-y-4">
-        <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
-          <Wand2 className="h-5 w-5 text-orange-600" />
-          自定义智能排班器（实时预览）
-        </h2>
-
+        {/* Step A: Date & Policy settings */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 text-sm">
           <div>
             <label className="block text-xs font-semibold text-stone-600 mb-1">开始日期</label>
             <input
               type="date"
               value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                setSelectedLeaveDates([]);
+              }}
               className="w-full rounded-xl border border-stone-200 px-3 py-2 text-sm tabular-nums"
             />
           </div>
@@ -484,7 +525,10 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
             <label className="block text-xs font-semibold text-stone-600 mb-1">执勤天数</label>
             <select
               value={dayCount}
-              onChange={(e) => setDayCount(Number(e.target.value))}
+              onChange={(e) => {
+                setDayCount(Number(e.target.value));
+                setSelectedLeaveDates([]);
+              }}
               className="w-full rounded-xl border border-stone-200 px-3 py-2 text-sm"
             >
               {[3, 4, 5, 6, 7].map((n) => (
@@ -515,7 +559,16 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
               min={1}
               max={20}
               disabled={mode !== 'custom'}
-              value={mode === 'fixed-7' ? Math.max(minRequired, 7) : mode === 'all-in' ? Math.ceil((activeStudents.length - excludedIds.length) / Math.max(1, dayCount)) : customDaily}
+              value={
+                mode === 'fixed-7'
+                  ? Math.max(minRequired, 7)
+                  : mode === 'all-in'
+                    ? Math.ceil(
+                        Math.max(0, activeStudents.length - fullRoundLeaveIds.length) /
+                          Math.max(1, dayCount)
+                      )
+                    : customDaily
+              }
               onChange={(e) => setCustomDaily(Math.max(1, Number(e.target.value)))}
               className="w-full rounded-xl border border-stone-200 px-3 py-2 text-sm tabular-nums disabled:bg-stone-100 disabled:text-stone-500"
             />
@@ -539,7 +592,7 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
               onChange={(e) => setPrioritizeDeferred(e.target.checked)}
               className="accent-orange-600"
             />
-            优先安排上轮延后学号
+            优先安排上轮请假/延后学号
           </label>
           <label className="inline-flex items-center gap-1.5 cursor-pointer">
             <input
@@ -561,52 +614,277 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
           </label>
         </div>
 
-        {/* Select temporarily excluded/leave students */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-stone-600">
-              点击勾选本轮请假 / 暂不参与的学号（已选 {excludedIds.length} 人）：
-            </span>
-            {excludedIds.length > 0 && (
+        {/* Step B: Pre-Schedule Leave Registration Box */}
+        <div className="rounded-xl border border-amber-200/90 bg-amber-50/40 p-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-amber-950 flex items-center gap-1.5">
+                <CalendarOff className="h-4 w-4 text-amber-700" />
+                排班前请假 / 避开日期登记（已登记 {leaves.length} 人，自动云端保存）
+              </h3>
+              <p className="text-xs text-amber-900/75 mt-0.5">
+                支持「整轮请假」（整周不排、下轮优先）与「指定日期不便」（避开所选日期、仍排入本轮其他天）。
+              </p>
+            </div>
+            {leaves.length > 0 && (
               <button
                 type="button"
-                onClick={() => setExcludedIds([])}
-                className="text-orange-700 hover:underline cursor-pointer"
+                onClick={handleClearAllLeaves}
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100 cursor-pointer"
               >
-                清空请假勾选
+                <Trash2 className="h-3.5 w-3.5" />
+                清空全部请假
               </button>
             )}
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {activeStudents.map((stu) => {
-              const excluded = excludedIds.includes(stu.id);
-              return (
-                <button
-                  key={stu.id}
-                  type="button"
-                  onClick={() => toggleExcluded(stu.id)}
-                  className={`rounded-lg px-2 py-1 text-xs font-semibold tabular-nums transition cursor-pointer ${
-                    excluded
-                      ? 'bg-amber-500 text-white shadow-2xs'
-                      : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
-                  }`}
+
+          {hasOverlapWithPrevDeferred && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-xs text-orange-900">
+              <span>
+                <strong>提示：</strong>
+                当前请假列表中仍包含上轮请假学号（
+                {fullRoundLeaveIds
+                  .filter((id) => activeRound.deferredIds.includes(id))
+                  .map((id) => `${id}号`)
+                  .join('、')}
+                ）。如果新一轮要为他们优先补班，请先清空上轮请假再登记新一轮请假。
+              </span>
+              <button
+                type="button"
+                onClick={handleClearAllLeaves}
+                className="shrink-0 rounded-md bg-orange-600 px-2.5 py-1 font-semibold text-white hover:bg-orange-700 cursor-pointer"
+              >
+                清空上轮请假
+              </button>
+            </div>
+          )}
+
+          {/* Add Specific-Date / Reason Leave Form */}
+          <div className="rounded-xl border border-amber-200/80 bg-white p-3.5 space-y-3">
+            <div className="text-xs font-bold text-stone-800">
+              方式 1：登记「指定某天不便」或「带原因请假」
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12 text-xs">
+              <div className="sm:col-span-3">
+                <label className="block text-[11px] font-medium text-stone-500 mb-1">学号</label>
+                <select
+                  value={leaveStudentId}
+                  onChange={(e) => setLeaveStudentId(Number(e.target.value))}
+                  className="w-full rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold tabular-nums"
                 >
-                  {stu.id}
+                  {activeStudents.map((stu) => (
+                    <option key={stu.id} value={stu.id}>
+                      {stu.id}号
+                      {leaveByStudentId.has(stu.id) ? '（已登记）' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-4">
+                <label className="block text-[11px] font-medium text-stone-500 mb-1">请假方式</label>
+                <div className="grid grid-cols-2 gap-1 rounded-lg bg-stone-100 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setLeaveType('dates')}
+                    className={`rounded-md py-1 text-xs font-semibold transition cursor-pointer ${
+                      leaveType === 'dates'
+                        ? 'bg-sky-600 text-white'
+                        : 'text-stone-600 hover:text-stone-900'
+                    }`}
+                  >
+                    指定日期不便
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLeaveType('full-round')}
+                    className={`rounded-md py-1 text-xs font-semibold transition cursor-pointer ${
+                      leaveType === 'full-round'
+                        ? 'bg-amber-600 text-white'
+                        : 'text-stone-600 hover:text-stone-900'
+                    }`}
+                  >
+                    整轮请假
+                  </button>
+                </div>
+              </div>
+              <div className="sm:col-span-3">
+                <label className="block text-[11px] font-medium text-stone-500 mb-1">
+                  简短原因（选填，勿填姓名）
+                </label>
+                <input
+                  type="text"
+                  value={leaveReason}
+                  onChange={(e) => setLeaveReason(e.target.value)}
+                  placeholder="如：出差 / 早会"
+                  className="w-full rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs focus:border-orange-500 focus:outline-none"
+                />
+              </div>
+              <div className="sm:col-span-2 flex items-end">
+                <button
+                  type="button"
+                  onClick={handleAddDetailedLeave}
+                  className="w-full inline-flex items-center justify-center gap-1 rounded-lg bg-stone-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-stone-800 cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  添加登记
                 </button>
-              );
-            })}
+              </div>
+            </div>
+
+            {leaveType === 'dates' && (
+              <div className="space-y-1.5 pt-0.5">
+                <div className="text-[11px] font-medium text-stone-500">
+                  勾选 {leaveStudentId}号 不方便执勤的日期（排班时将自动安排到其他天）：
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {targetDayMeta.map((d) => {
+                    const picked = selectedLeaveDates.includes(d.date);
+                    return (
+                      <button
+                        key={d.date}
+                        type="button"
+                        onClick={() => toggleDatePick(d.date)}
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold tabular-nums transition cursor-pointer ${
+                          picked
+                            ? 'border-sky-600 bg-sky-600 text-white'
+                            : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-sky-300 hover:bg-sky-50'
+                        }`}
+                      >
+                        {d.label}（{getWeekdayCN(d.date)}）
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
+
+          {/* Quick 1-click Full-Round Leave Grid */}
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-stone-700">
+                方式 2：一键点击切换「整轮请假」（琥珀色=整轮请假，蓝色=已设避开日期）：
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {activeStudents.map((stu) => {
+                const entry = leaveByStudentId.get(stu.id);
+                const isFull = entry?.type === 'full-round';
+                const isDates = entry?.type === 'dates';
+                return (
+                  <button
+                    key={stu.id}
+                    type="button"
+                    onClick={() => toggleQuickFullRoundLeave(stu.id)}
+                    title={
+                      isFull
+                        ? `${stu.id}号：整轮请假（点击取消）`
+                        : isDates
+                          ? `${stu.id}号：避开 ${entry.dates?.map(formatMonthDayLabel).join('、')}（点击改为整轮请假）`
+                          : `点击标记 ${stu.id}号 整轮请假`
+                    }
+                    className={`rounded-lg px-2 py-1 text-xs font-semibold tabular-nums transition cursor-pointer ${
+                      isFull
+                        ? 'bg-amber-500 text-white shadow-2xs'
+                        : isDates
+                          ? 'bg-sky-100 text-sky-900 border border-sky-300 hover:bg-sky-200'
+                          : 'bg-white text-stone-700 border border-stone-200/80 hover:bg-stone-100'
+                    }`}
+                  >
+                    {stu.id}
+                    {isDates ? '·避' : ''}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Registered Leaves List */}
+          {leaves.length > 0 && (
+            <div className="space-y-1.5 pt-1 border-t border-amber-200/70">
+              <div className="text-xs font-semibold text-stone-700">当前生效的排班前请假清单：</div>
+              <div className="flex flex-wrap gap-2">
+                {leaves.map((item) => {
+                  const isFull = item.type === 'full-round';
+                  const validDates = (item.dates ?? []).filter((d) => targetDateSet.has(d));
+                  const outOfRange = !isFull && validDates.length === 0;
+                  return (
+                    <div
+                      key={item.studentId}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs ${
+                        isFull
+                          ? 'border-amber-300 bg-amber-100/80 text-amber-950'
+                          : outOfRange
+                            ? 'border-stone-200 bg-stone-100 text-stone-500'
+                            : 'border-sky-200 bg-sky-50 text-sky-950'
+                      }`}
+                    >
+                      <span className="font-bold tabular-nums">{item.studentId}号</span>
+                      <span>
+                        {isFull
+                          ? '整轮请假'
+                          : `避开 ${(item.dates ?? []).map((d) => `${formatMonthDayLabel(d)}(${getWeekdayCN(d)})`).join('、')}`}
+                      </span>
+                      {item.reason && (
+                        <span className="opacity-75">· {item.reason}</span>
+                      )}
+                      {outOfRange && (
+                        <span className="text-[10px] text-stone-400">(不在当前日期内)</span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveLeave(item.studentId)}
+                        aria-label={`移除 ${item.studentId}号 请假登记`}
+                        className="ml-0.5 rounded p-0.5 hover:bg-black/10 cursor-pointer"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Live Generated Preview */}
-        <div className="rounded-xl border border-stone-200 bg-[#faf7f2] p-3.5 space-y-2">
+        {/* Step C: Live Generated Preview */}
+        <div className="rounded-xl border border-stone-200 bg-[#faf7f2] p-3.5 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-stone-700">
             <span>
-              预览结果：{previewPlan.days.length} 天共安排{' '}
-              {previewPlan.days.reduce((s, d) => s + d.studentIds.length, 0)} 人，轮空/延后{' '}
+              {planTarget === 'next' ? '新一轮' : '本轮'}实时预览：{previewPlan.days.length} 天共安排{' '}
+              {previewPlan.days.reduce((s, d) => s + d.studentIds.length, 0)} 人，请假/延后{' '}
               {previewPlan.deferredIds.length} 人
             </span>
           </div>
+
+          {previewPlan.avoidedLeaves.length > 0 && (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 flex items-start gap-2">
+              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+              <div className="leading-relaxed">
+                <strong>已自动避开单日不便：</strong>
+                {previewPlan.avoidedLeaves
+                  .map(
+                    (a) =>
+                      `${a.studentId}号（避开 ${a.avoidedDates.map(formatMonthDayLabel).join('、')} → 安排至 ${a.assignedLabel}）`
+                  )
+                  .join('；')}
+              </div>
+            </div>
+          )}
+
+          {previewPlan.unresolvedConflicts.length > 0 && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 flex items-start gap-2">
+              <AlertTriangle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
+              <div>
+                <strong>部分避开日期人数冲突，无法同时满足：</strong>
+                {previewPlan.unresolvedConflicts
+                  .map((c) => `${c.studentId}号（${c.label}）`)
+                  .join('、')}
+                ，建议将个别同学调整为「整轮请假」或减少避开天数。
+              </div>
+            </div>
+          )}
+
           <div className="space-y-1.5 text-xs">
             {previewPlan.days.map((d) => (
               <div
@@ -621,32 +899,144 @@ export const SmartPlanner: React.FC<SmartPlannerProps> = ({
                     .map((id) => (d.leaderId === id ? `${id}（领队）` : `${id}`))
                     .join('、')}
                 </span>
-                <span className="ml-auto text-stone-400 tabular-nums">{d.studentIds.length}人</span>
+                <span
+                  className={`ml-auto tabular-nums font-medium ${
+                    d.studentIds.length >= standardDaily
+                      ? 'text-emerald-700'
+                      : d.studentIds.length >= minRequired
+                        ? 'text-amber-700'
+                        : 'text-red-600'
+                  }`}
+                >
+                  {d.studentIds.length}人
+                </span>
               </div>
             ))}
             {previewPlan.deferredIds.length > 0 && (
               <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-amber-900 tabular-nums">
-                <strong>本轮轮空/延后（下轮优先）：</strong>
-                {previewPlan.deferredIds.join('、')}
+                <strong>本轮请假/延后（下轮优先）：</strong>
+                {previewPlan.deferredIds.map((id) => `${id}号`).join('、')}
               </div>
             )}
           </div>
 
-          <div className="flex flex-wrap justify-end gap-2 pt-2">
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
             <button
               type="button"
-              onClick={() => {
-                onReplaceActiveRound(previewPlan.days, previewPlan.deferredIds, {
-                  mode,
-                  dailyTarget: previewPlan.dailyTarget,
-                });
-                onToast('已按自定义设置更新当前排班');
-                onGoToSchedule();
-              }}
+              onClick={handleApplyPreviewPlan}
               className="inline-flex items-center gap-1.5 rounded-xl bg-orange-600 px-4 py-2 text-xs font-semibold text-white hover:bg-orange-700 transition cursor-pointer"
             >
-              覆盖更新本轮排班
-              <ArrowRight className="h-3.5 w-3.5" />
+              {planTarget === 'next' ? (
+                <>
+                  <CalendarPlus className="h-3.5 w-3.5" />
+                  确认归档本轮并生成第 {state.rounds.length + 1} 轮
+                </>
+              ) : (
+                <>
+                  按以上预览覆盖更新本轮排班
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Section 2: Quick Presets — Official 8-person standard (primary) vs 7-person backup */}
+      <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs space-y-4">
+        <div>
+          <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
+            <Scale className="h-5 w-5 text-violet-700" />
+            快捷方案切换：官方 8 人满编（优先） vs 7 人精简轮岗（备用）
+          </h2>
+          <p className="text-xs text-stone-500 mt-1">
+            优先严格按照《2026学年护校工作提示》满编 {standardDaily} 人执行（1~5号位共 6 处点位），7 人精简轮岗保留作为人手紧张时的备用方案；快捷切换同样自动遵循上方已登记的请假信息。
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {/* Scheme A (Primary): Official 8-person / Full coverage */}
+          <div className="flex flex-col justify-between rounded-2xl border-2 border-violet-500/70 bg-gradient-to-b from-violet-50/60 to-white p-4 space-y-3">
+            <div className="space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-violet-700 px-2.5 py-0.5 text-xs font-semibold text-white">
+                    优先主用 · 贴合官方《工作提示》
+                  </span>
+                  <h3 className="mt-1.5 text-base font-bold text-stone-900">
+                    方案 A：官方 {standardDaily} 人满编排班（推荐）
+                  </h3>
+                </div>
+                <Users className="h-5 w-5 text-violet-600 shrink-0" />
+              </div>
+
+              <ul className="space-y-1.5 text-xs text-stone-700">
+                <li>
+                  • 严格满足官方 1~5号位满编 <strong>{standardDaily} 人</strong>（1号位2人、2号位1人、3号位1人、4号位2人、5号位校门口1人+对面弄堂1人）。
+                </li>
+                <li>
+                  • 当前在编 <strong>{activeStudents.length} 人</strong>（27/39号休学）：本轮 12:04 版每日刚好 8 人（40 人上岗，<strong>11、38 号本轮请假延后至下次优先补班</strong>）；也可将当前未请假的 {allInEligibleCount} 人 5 天排完（{allInSplitLabel}）。
+                </li>
+                <li>
+                  • 以后再轮到本班护校时，在上方切到「规划新一轮」先登记请假再生成，系统会自动把上次请假延后或少次同学排在最前。
+                </li>
+              </ul>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => applyQuickPreset('final-1204')}
+                className="inline-flex items-center justify-center gap-1 rounded-xl bg-violet-700 px-3 py-2.5 text-xs font-semibold text-white hover:bg-violet-800 transition cursor-pointer"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                恢复12:04版(每日8人·11/38请假)
+              </button>
+              <button
+                type="button"
+                onClick={() => applyQuickPreset('all-42')}
+                className="inline-flex items-center justify-center gap-1 rounded-xl border border-violet-300 bg-white px-3 py-2.5 text-xs font-semibold text-violet-800 hover:bg-violet-50 transition cursor-pointer"
+              >
+                排完未请假{allInEligibleCount}人({allInSplitLabel})
+              </button>
+            </div>
+          </div>
+
+          {/* Scheme B (Backup): 7-person rotation */}
+          <div className="flex flex-col justify-between rounded-2xl border border-stone-200 bg-stone-50/50 p-4 space-y-3">
+            <div className="space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-stone-200 px-2.5 py-0.5 text-xs font-semibold text-stone-700">
+                    备用方案 · 暂不启用（人手紧张时可选）
+                  </span>
+                  <h3 className="mt-1.5 text-base font-bold text-stone-800">
+                    方案 B（备用）：每日 {backupDaily} 人精简轮岗（5天共 {backupWeeklySlots} 人）
+                  </h3>
+                </div>
+                <Users className="h-5 w-5 text-stone-500 shrink-0" />
+              </div>
+
+              <ul className="space-y-1.5 text-xs text-stone-600">
+                <li>
+                  • 仅在多人请假、凑不满 8 人时作为备用：4号位改由 1 人值守，7 人仍可覆全 6 处点位（1号位仍保持 2 人）。
+                </li>
+                <li>
+                  • 每轮上岗 <strong>{backupWeeklySlots}</strong> 人，未排入的{' '}
+                  <strong>{backupSkipped}</strong> 人自动标记为下次轮到本班时优先安排，确保不漏不重。
+                </li>
+                <li>
+                  • 随时可在上方或左侧一键切回官方 8 人满编，不会影响花名册与历史记录。
+                </li>
+              </ul>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => applyQuickPreset('fixed-7')}
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-xs font-semibold text-stone-700 hover:bg-stone-100 transition cursor-pointer"
+            >
+              切换为备用「每日7人精简轮岗」
             </button>
           </div>
         </div>

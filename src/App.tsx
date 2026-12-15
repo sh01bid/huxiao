@@ -16,6 +16,7 @@ import {
   AppSettings,
   AppState,
   DutyDay,
+  PreScheduleLeave,
   ScheduleMode,
   ScheduleRound,
   Station,
@@ -353,6 +354,13 @@ export function App() {
     [commitState]
   );
 
+  const handleUpdatePreScheduleLeaves = useCallback(
+    (next: PreScheduleLeave[]) => {
+      commitState((prev) => ({ ...prev, preScheduleLeaves: next }));
+    },
+    [commitState]
+  );
+
   const handleAutoAssignDay = useCallback(
     (day: DutyDay) => {
       const assigned = autoAssignStationsForDay(day, state.stations);
@@ -593,6 +601,7 @@ export function App() {
             activeRound={activeRound}
             onReplaceActiveRound={handleReplaceActiveRound}
             onCreateNextRound={handleCreateNextRound}
+            onUpdatePreScheduleLeaves={handleUpdatePreScheduleLeaves}
             onGoToSchedule={() => setTab('schedule')}
             onToast={showToast}
           />

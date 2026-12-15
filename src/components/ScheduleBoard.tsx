@@ -596,7 +596,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
             1~5号位 · 官方{standardDaily}人满编
           </div>
           <div className="mt-0.5 text-xs text-violet-700">
-            生成下轮排班 / 7人精简轮岗作备用
+            排班前预设请假 / 生成下轮排班
           </div>
         </button>
       </div>
